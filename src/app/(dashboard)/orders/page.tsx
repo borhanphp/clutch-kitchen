@@ -1,0 +1,155 @@
+import Link from "next/link";
+import type { Prisma } from "@prisma/client";
+import { ReceiptText, Search } from "lucide-react";
+import { requireCapability } from "@/lib/session";
+import { prisma } from "@/lib/prisma";
+import { getSettings } from "@/lib/settings";
+import { isYmd, resolveRange } from "@/lib/dates";
+import { enumLabel, makeFormatter } from "@/lib/format";
+import {
+  Badge,
+  Button,
+  EmptyState,
+  Input,
+  PageHeader,
+  Pagination,
+  Select,
+  TableWrap,
+  tbodyRow,
+  td,
+  th,
+  theadRow,
+} from "@/components/ui";
+
+export const metadata = { title: "Orders" };
+const PAGE_SIZE = 25;
+
+type SP = { q?: string; status?: string; from?: string; to?: string; staff?: string; page?: string };
+
+export default async function OrdersPage({ searchParams }: { searchParams: Promise<SP> }) {
+  await requireCapability("orders:view");
+  const sp = await searchParams;
+  const settings = await getSettings();
+  const fmt = makeFormatter(settings);
+  const page = Math.max(Number(sp.page) || 1, 1);
+
+  const where: Prisma.OrderWhereInput = {};
+  const num = Number(sp.q?.replace("#", ""));
+  if (sp.q && Number.isInteger(num) && num > 0) where.orderNumber = num;
+  if (sp.status === "COMPLETED" || sp.status === "VOIDED") where.status = sp.status;
+  if (sp.staff) where.createdById = sp.staff;
+  if (isYmd(sp.from) || isYmd(sp.to)) {
+    const from = isYmd(sp.from) ? sp.from : "2000-01-01";
+    const to = isYmd(sp.to) ? sp.to : "2999-12-31";
+    try {
+      const r = resolveRange("custom", from <= to ? from : to, from <= to ? to : from, settings.timezone);
+      where.createdAt = { gte: r.start, lte: r.end };
+    } catch {
+      // Ranges beyond the report cap fall back to an open-ended filter.
+      where.createdAt = {};
+    }
+  }
+
+  const [orders, total, staff] = await Promise.all([
+    prisma.order.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      take: PAGE_SIZE,
+      skip: (page - 1) * PAGE_SIZE,
+      include: {
+        createdBy: { select: { name: true } },
+        payments: { select: { method: true } },
+        _count: { select: { items: true } },
+      },
+    }),
+    prisma.order.count({ where }),
+    prisma.user.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } }),
+  ]);
+
+  const qs = (p: number) => {
+    const params = new URLSearchParams(
+      Object.entries({ ...sp, page: String(p) }).filter(([, v]) => v) as [string, string][],
+    );
+    return `/orders?${params}`;
+  };
+
+  return (
+    <div>
+      <PageHeader title="Orders" description="Every sale, with receipts, payments and voids." />
+
+      <form className="mb-4 grid gap-2 rounded-card border border-line bg-surface p-3 sm:grid-cols-2 lg:grid-cols-[1fr_150px_150px_150px_170px_auto]">
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-faint" aria-hidden />
+          <Input name="q" defaultValue={sp.q} placeholder="Order number" className="pl-9" aria-label="Order number" />
+        </div>
+        <Select name="status" defaultValue={sp.status ?? ""} aria-label="Status">
+          <option value="">All statuses</option>
+          <option value="COMPLETED">Completed</option>
+          <option value="VOIDED">Voided</option>
+        </Select>
+        <Input type="date" name="from" defaultValue={sp.from} aria-label="From date" />
+        <Input type="date" name="to" defaultValue={sp.to} aria-label="To date" />
+        <Select name="staff" defaultValue={sp.staff ?? ""} aria-label="Staff member">
+          <option value="">All staff</option>
+          {staff.map((u) => (
+            <option key={u.id} value={u.id}>
+              {u.name}
+            </option>
+          ))}
+        </Select>
+        <div className="flex gap-2">
+          <Button type="submit">Filter</Button>
+          <Link href="/orders" className="self-center text-[13px] text-muted hover:text-ink">
+            Reset
+          </Link>
+        </div>
+      </form>
+
+      {orders.length === 0 ? (
+        <EmptyState icon={ReceiptText} title="No orders found" description="Try widening the filters." />
+      ) : (
+        <TableWrap>
+          <thead>
+            <tr className={theadRow}>
+              <th className={th}>Order</th>
+              <th className={th}>Time</th>
+              <th className={th}>Type</th>
+              <th className={th}>Staff</th>
+              <th className={th}>Payment</th>
+              <th className={th}>Status</th>
+              <th className={`${th} text-right`}>Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            {orders.map((o) => (
+              <tr key={o.id} className={tbodyRow}>
+                <td className={td}>
+                  <Link href={`/orders/${o.id}`} className="num font-medium text-ink hover:text-ember-600">
+                    #{o.orderNumber}
+                  </Link>
+                  <span className="ml-2 text-[12px] text-faint">{o._count.items} line(s)</span>
+                </td>
+                <td className={`${td} text-muted`}>{fmt.dateTime(o.createdAt)}</td>
+                <td className={td}>
+                  {enumLabel(o.orderType)}
+                  {o.tableNumber ? <span className="text-muted"> · T{o.tableNumber}</span> : null}
+                </td>
+                <td className={td}>{o.createdBy.name}</td>
+                <td className={`${td} text-muted`}>
+                  {[...new Set(o.payments.map((p) => enumLabel(p.method)))].join(" + ") || "—"}
+                </td>
+                <td className={td}>
+                  {o.status === "VOIDED" ? <Badge tone="bad">Voided</Badge> : <Badge tone="good">Paid</Badge>}
+                </td>
+                <td className={`${td} num text-right font-medium ${o.status === "VOIDED" ? "text-faint line-through" : ""}`}>
+                  {fmt.money(Number(o.total))}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </TableWrap>
+      )}
+      <Pagination page={page} pageCount={Math.ceil(total / PAGE_SIZE)} total={total} hrefFor={qs} noun="orders" />
+    </div>
+  );
+}

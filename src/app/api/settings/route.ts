@@ -1,0 +1,59 @@
+import { z } from "zod";
+import { prisma } from "@/lib/prisma";
+import { parseBody, route } from "@/lib/api";
+import { audit } from "@/lib/audit";
+import { isValidTimeZone } from "@/lib/dates";
+import { getSettings } from "@/lib/settings";
+
+const validCurrency = (c: string) => {
+  try {
+    new Intl.NumberFormat("en-US", { style: "currency", currency: c });
+    return /^[A-Z]{3}$/.test(c);
+  } catch {
+    return false;
+  }
+};
+const validLocale = (l: string) => {
+  try {
+    return Intl.NumberFormat.supportedLocalesOf([l]).length > 0;
+  } catch {
+    return false;
+  }
+};
+
+const optionalText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .transform((v) => v || null)
+    .nullable()
+    .optional();
+
+const schema = z.object({
+  restaurantName: z.string().trim().min(1).max(80).optional(),
+  address: optionalText(200),
+  phone: optionalText(40),
+  currency: z.string().trim().toUpperCase().refine(validCurrency, "Unknown currency code").optional(),
+  locale: z.string().trim().refine(validLocale, "Unsupported locale").optional(),
+  timezone: z.string().trim().refine(isValidTimeZone, "Unknown time zone").optional(),
+  taxRate: z.number().min(0).max(1).optional(),
+  receiptFooter: optionalText(300),
+  allowNegativeStock: z.boolean().optional(),
+});
+
+export const GET = route("settings", async () => getSettings());
+
+export const PATCH = route("settings", async ({ req, session }) => {
+  const body = await parseBody(req, schema);
+  await getSettings();
+  const updated = await prisma.setting.update({ where: { id: "default" }, data: body });
+  await audit({
+    userId: session.user.id,
+    action: "settings.update",
+    entity: "Setting",
+    entityId: "default",
+    summary: `Updated settings: ${Object.keys(body).join(", ")}`,
+  });
+  return { ...updated, taxRate: Number(updated.taxRate) };
+});

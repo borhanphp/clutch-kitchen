@@ -1,26 +1,95 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+@theme {
+  --color-paper: #f6f4ef;
+  --color-surface: #ffffff;
+  --color-sunken: #efece5;
+  --color-ink: #1b1a17;
+  --color-ink-2: #3a3731;
+  --color-muted: #6f6a60;
+  --color-faint: #9a9488;
+  --color-line: #e7e3da;
+  --color-line-strong: #d5cfc2;
+
+  --color-ember-50: #fff4ed;
+  --color-ember-100: #ffe3d3;
+  --color-ember-200: #ffc4a5;
+  --color-ember-500: #e5531a;
+  --color-ember-600: #c94412;
+  --color-ember-700: #a3360e;
+
+  --color-good: #1d7a4b;
+  --color-good-bg: #e7f4ec;
+  --color-warn: #925400;
+  --color-warn-bg: #fdf1dc;
+  --color-bad: #b42318;
+  --color-bad-bg: #fdeceb;
+
+  --color-chart-1: #257de0;
+  --color-chart-2: #f47230;
+  --color-chart-grid: #ece8e0;
+
+  --radius-card: 14px;
+  --shadow-card: 0 1px 0 rgba(27, 26, 23, 0.04), 0 1px 2px rgba(27, 26, 23, 0.04);
+  --shadow-pop: 0 12px 32px -8px rgba(27, 26, 23, 0.22), 0 2px 6px rgba(27, 26, 23, 0.06);
+}
+
+html {
+  color-scheme: light;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-feature-settings: "ss01", "cv11";
+  min-height: 100vh;
+}
+
+.num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+::selection {
+  background: var(--color-ember-100);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-ember-500);
+  outline-offset: 2px;
+}
+
+input[type="number"]::-webkit-inner-spin-button {
+  opacity: 0.4;
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.animate-pop {
+  animation: pop-in 160ms ease-out;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #fff;
+  }
 }

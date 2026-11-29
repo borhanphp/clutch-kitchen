@@ -1,36 +1,94 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Clutch Kitchen — Restaurant Management System
 
-## Getting Started
+Next.js + TypeScript + PostgreSQL app for running a restaurant: point of sale, kitchen display, menu and recipe costing, inventory with deliveries and waste, expenses, staff roles and profit reporting.
 
-First, run the development server:
+## Features
+
+**Service**
+- **Point of sale**: category tabs and search, per-item notes, dine-in/takeaway/delivery with table numbers, percent or fixed discounts, tips, split payments (cash/card/mobile/other), cash tendered with change due, and printable 80mm receipts.
+- **Orders**: full history filterable by number, date, status and staff. Order detail shows payments and food cost. Void/refund requires a reason and can optionally return ingredients to stock.
+- **Kitchen display**: live tickets (New → Preparing → Ready → Served) that refresh every 5 seconds, with a timer that turns amber after 10 minutes and red after 20.
+
+**Back of house**
+- **Menu**: create, edit and delete categories and items. The recipe builder shows food cost, profit per portion and margin as you edit. Items that have been sold are archived rather than deleted, and can be restored.
+- **Inventory**: stock value, low-stock filter, edit, adjustments (add/remove, stock count, waste with a reason) and a full movement history per item.
+- **Deliveries**: receive multi-line deliveries from suppliers. Unit costs update by weighted average.
+- **Suppliers**: contact details, linked stock items and delivery history.
+
+**Money**
+- **Expenses**: create, edit and delete with confirmation; filter by category, date or note; paginated, with totals by category.
+- **Reports**: today, yesterday, this week, this month, last 30 days or a custom range (up to 366 days), all computed in the restaurant's time zone. Covers net sales, COGS, gross margin, expenses, waste and net profit, plus breakdowns by payment method, category, staff and order type, item margins, and CSV export.
+
+**Admin**
+- **Staff**: owners, managers and cashiers. Managers can only manage cashiers, and at least one active owner must always remain. Supports deactivation and password resets.
+- **Audit log**: price changes, voids, discounts, stock adjustments, staff changes and settings changes.
+- **Settings**: restaurant name and address, currency, number format, time zone, tax rate, receipt footer, and whether sales are allowed when recorded stock runs out.
+- **My account**: change your own name and password.
+
+## Roles
+
+| Capability | Owner | Manager | Cashier |
+|---|:-:|:-:|:-:|
+| POS, orders, kitchen display | ✓ | ✓ | ✓ |
+| Void / refund orders | ✓ | ✓ | |
+| Menu, inventory, deliveries, suppliers (edit) | ✓ | ✓ | view only |
+| Expenses, full reports with profit | ✓ | ✓ | today's sales only |
+| Staff | all roles | cashiers only | |
+| Settings, audit log | ✓ | | |
+
+Role changes and deactivations take effect on the user's next request.
+
+## Profit math
+
+- **Net sales** = item subtotal − discounts. Excludes tax and tips. Voided orders are excluded.
+- **COGS** = recipe quantity × ingredient unit cost at the time of sale (falls back to the item's fallback cost).
+- **Gross profit** = net sales − COGS.
+- **Net profit** = gross profit − expenses − waste.
+- Deliveries are stock (an asset), not expenses. Their cost reaches the P&L through COGS or waste.
+
+## Stack
+
+- Next.js 15 (App Router), Tailwind CSS 4, Geist, lucide-react
+- Prisma + PostgreSQL
+- Auth.js (NextAuth) credentials with JWT sessions, re-validated against the database on each request
+- Recharts, `@date-fns/tz`, Zod, Vitest
+
+## Setup
 
 ```bash
+cp .env.example .env           # set DATABASE_URL and a strong NEXTAUTH_SECRET
+docker compose up -d           # optional: local Postgres
+npm install
+npm run db:migrate             # or `npm run db:deploy` in production
+npm run db:seed                # demo data — WIPES ALL TABLES
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+The seed refuses to run when `NODE_ENV=production` unless `ALLOW_DESTRUCTIVE_SEED=true` is set.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### Demo accounts (development only)
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Password for all: `password123`. The login page shows quick-fill buttons only in development.
 
-## Learn More
+| Role | Email |
+|---|---|
+| Owner | owner@restaurant.com |
+| Manager | manager@restaurant.com |
+| Cashier | cashier@restaurant.com |
 
-To learn more about Next.js, take a look at the following resources:
+## Scripts
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+| Command | Description |
+|---|---|
+| `npm run dev` | Start the dev server |
+| `npm run build` | Generate the Prisma client and build for production |
+| `npm test` | Unit tests (pricing, payments, permissions, time-zone ranges, CSV) |
+| `npm run typecheck` / `npm run lint` | Static checks |
+| `npm run db:migrate` | Create and apply migrations (development) |
+| `npm run db:deploy` | Apply migrations (production) |
+| `npm run db:seed` | Reseed demo data |
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Production notes
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- Login rate limiting (5 failed attempts per email, 15-minute lockout) is in-memory, so it only applies per server instance. Use a shared store such as Redis if you run several instances.
+- Sessions last 12 hours.
