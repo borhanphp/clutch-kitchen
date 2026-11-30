@@ -9,6 +9,7 @@ export type Capability =
   | "menu:edit"
   | "inventory:view"
   | "inventory:edit"
+  | "inventory:usage"
   | "suppliers"
   | "expenses"
   | "reports:full"
@@ -26,6 +27,7 @@ const MANAGER_CAPS: Capability[] = [
   "menu:edit",
   "inventory:view",
   "inventory:edit",
+  "inventory:usage",
   "suppliers",
   "expenses",
   "reports:full",
@@ -36,7 +38,7 @@ const MANAGER_CAPS: Capability[] = [
 const roleCapabilities: Record<Role, Capability[]> = {
   OWNER: [...MANAGER_CAPS, "settings", "audit"],
   MANAGER: MANAGER_CAPS,
-  CASHIER: ["pos", "orders:view", "kitchen", "menu:view", "inventory:view", "reports:today"],
+  CASHIER: ["pos", "orders:view", "kitchen", "menu:view", "inventory:view", "inventory:usage", "reports:today"],
 };
 
 export const ROLES: Role[] = ["OWNER", "MANAGER", "CASHIER"];

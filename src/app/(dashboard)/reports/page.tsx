@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowRight, CalendarRange, Download } from "lucide-react";
+import { AlertTriangle, Boxes, Download } from "lucide-react";
 import { requireCapability } from "@/lib/session";
 import { can } from "@/lib/permissions";
 import { getSettings } from "@/lib/settings";
@@ -7,12 +7,11 @@ import { getReport } from "@/lib/reports";
 import { cn, enumLabel, makeFormatter } from "@/lib/format";
 import {
   BarList,
-  Button,
+  ButtonLink,
   buttonClass,
   Card,
   CardHeader,
   PageHeader,
-  Segmented,
   Stat,
   TableWrap,
   tbodyRow,
@@ -21,16 +20,10 @@ import {
   theadRow,
 } from "@/components/ui";
 import { SalesChart } from "@/components/sales-chart";
+import { RangePicker } from "@/components/range-picker";
 
 export const metadata = { title: "Reports" };
 
-const PERIODS = [
-  { id: "today", label: "Today" },
-  { id: "yesterday", label: "Yesterday" },
-  { id: "week", label: "This week" },
-  { id: "month", label: "This month" },
-  { id: "last30", label: "Last 30 days" },
-];
 
 export default async function ReportsPage({
   searchParams,
@@ -66,6 +59,10 @@ export default async function ReportsPage({
         description={full ? "Net sales exclude tax and tips. Voided orders are excluded." : "Today's sales. Profit figures are visible to managers."}
         actions={
           full ? (
+            <>
+            <ButtonLink href={`/reports/stock?${exportQs}`} icon={Boxes}>
+              Stock report
+            </ButtonLink>
             <details className="relative">
               <summary className={cn(buttonClass("secondary"), "cursor-pointer list-none")}>
                 <Download className="size-4" aria-hidden /> Export CSV
@@ -76,6 +73,7 @@ export default async function ReportsPage({
                   ["daily", "Daily breakdown"],
                   ["items", "Item sales & margins"],
                   ["orders", "All orders"],
+                  ["stock", "Stock movement"],
                 ].map(([type, label]) => (
                   <a key={type} href={`/api/reports/export?type=${type}&${exportQs}`} className="block rounded-lg px-3 py-2 text-sm hover:bg-sunken">
                     {label}
@@ -83,49 +81,12 @@ export default async function ReportsPage({
                 ))}
               </div>
             </details>
+            </>
           ) : null
         }
       />
 
-      {full ? (
-        <div className="mb-5 flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-          <div className="overflow-x-auto">
-            <Segmented active={range.period} items={PERIODS.map((p) => ({ ...p, href: `/reports?period=${p.id}` }))} />
-          </div>
-          <form action="/reports" className="flex flex-wrap items-center gap-2">
-            <input type="hidden" name="period" value="custom" />
-            <div
-              className={cn(
-                "flex h-9 items-center rounded-lg border bg-surface pl-2.5 transition focus-within:border-ink focus-within:ring-3 focus-within:ring-ink/10",
-                range.period === "custom" ? "border-ink" : "border-line-strong",
-              )}
-            >
-              <CalendarRange className="size-4 shrink-0 text-faint" aria-hidden />
-              <input
-                type="date"
-                name="from"
-                required
-                aria-label="From date"
-                defaultValue={range.fromYmd}
-                max={range.toYmd}
-                className="num h-full w-33 bg-transparent px-2 text-[13px] text-ink outline-none"
-              />
-              <ArrowRight className="size-3.5 shrink-0 text-faint" aria-hidden />
-              <input
-                type="date"
-                name="to"
-                required
-                aria-label="To date"
-                defaultValue={range.toYmd}
-                className="num h-full w-33 bg-transparent px-2 text-[13px] text-ink outline-none"
-              />
-            </div>
-            <Button type="submit" variant={range.period === "custom" ? "primary" : "secondary"}>
-              Apply range
-            </Button>
-          </form>
-        </div>
-      ) : null}
+      {full ? <RangePicker basePath="/reports" range={range} /> : null}
 
       {rangeError ? (
         <p className="mb-4 flex items-center gap-2 rounded-lg bg-warn-bg px-3 py-2 text-sm text-warn">

@@ -4,8 +4,9 @@ import { resolveRange, ymdInZone } from "@/lib/dates";
 import { getReport } from "@/lib/reports";
 import { getSettings } from "@/lib/settings";
 import { toCsv } from "@/lib/csv";
+import { getStockReport } from "@/lib/stock-report";
 
-const TYPES = ["summary", "daily", "items", "orders"] as const;
+const TYPES = ["summary", "daily", "items", "orders", "stock"] as const;
 type ExportType = (typeof TYPES)[number];
 
 export const GET = route("reports:full", async ({ req }) => {
@@ -17,7 +18,29 @@ export const GET = route("reports:full", async ({ req }) => {
   const range = resolveRange(sp.get("period"), sp.get("from"), sp.get("to"), settings.timezone);
 
   let rows: (string | number | null)[][];
-  if (type === "orders") {
+  if (type === "stock") {
+    const report = await getStockReport(range);
+    rows = [
+      ["Item", "Unit", "Opening", "Purchased", "POS sales", "Manual usage", "Void returns", "Waste", "Adjusted", "Closing", "Unit cost", "Closing value"],
+      ...report.rows.map((r) => [
+        r.name,
+        r.unit,
+        r.opening,
+        r.purchased,
+        r.posUsed,
+        r.manualUsed,
+        r.voidReturned,
+        r.wasted,
+        r.adjusted,
+        r.closing,
+        r.unitCost,
+        r.closingValue,
+      ]),
+      [],
+      ["Menu item", "Sold on POS", "Entered manually"],
+      ...report.menuItems.map((p) => [p.name, p.pos, p.manual]),
+    ];
+  } else if (type === "orders") {
     const orders = await prisma.order.findMany({
       where: { createdAt: { gte: range.start, lte: range.end } },
       orderBy: { createdAt: "asc" },

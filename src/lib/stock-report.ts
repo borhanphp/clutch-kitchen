@@ -1,0 +1,136 @@
+import type { MovementType } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
+import { round4 } from "@/lib/inventory";
+import { round2 } from "@/lib/pricing";
+import type { ResolvedRange } from "@/lib/dates";
+
+export type StockItemInput = {
+  id: string;
+  name: string;
+  unit: string;
+  quantity: number; // on hand right now
+  unitCost: number;
+  reorderLevel: number;
+  archived: boolean;
+};
+
+export type StockRow = StockItemInput & {
+  opening: number;
+  purchased: number;
+  posUsed: number;
+  manualUsed: number;
+  voidReturned: number;
+  wasted: number;
+  adjusted: number;
+  closing: number;
+  closingValue: number;
+};
+
+/**
+ * Rebuilds opening and closing stock from the movement ledger, working back from today's level:
+ *   closing = on hand now − movements after the range
+ *   opening = closing − movements inside the range
+ * Usage quantities (POS, manual usage, waste) are returned as positive amounts used.
+ */
+export function buildStockRows(
+  items: StockItemInput[],
+  afterRange: Map<string, number>,
+  inRange: Map<string, Partial<Record<MovementType, number>>>,
+): StockRow[] {
+  return items
+    .map((item) => {
+      const t = inRange.get(item.id) ?? {};
+      const net = Object.values(t).reduce((s, q) => s + (q ?? 0), 0);
+      const closing = round4(item.quantity - (afterRange.get(item.id) ?? 0));
+      const opening = round4(closing - net);
+      return {
+        ...item,
+        opening,
+        purchased: round4(t.PURCHASE ?? 0),
+        posUsed: round4(-(t.SALE ?? 0)),
+        manualUsed: round4(-(t.USAGE ?? 0)),
+        voidReturned: round4(t.VOID_RETURN ?? 0),
+        wasted: round4(-(t.WASTE ?? 0)),
+        adjusted: round4(t.ADJUSTMENT ?? 0),
+        closing,
+        closingValue: round2(Math.max(closing, 0) * item.unitCost),
+      };
+    })
+    .filter((r) => !r.archived || r.opening !== 0 || r.closing !== 0 || inRange.has(r.id));
+}
+
+export type StockReport = Awaited<ReturnType<typeof getStockReport>>;
+
+export async function getStockReport(range: ResolvedRange) {
+  const window = { gte: range.start, lte: range.end };
+  const [items, after, inside, posSold, manualLogs, recipeItems] = await Promise.all([
+    prisma.inventoryItem.findMany({ orderBy: { name: "asc" } }),
+    prisma.stockMovement.groupBy({
+      by: ["inventoryItemId"],
+      where: { createdAt: { gt: range.end } },
+      _sum: { quantity: true },
+    }),
+    prisma.stockMovement.groupBy({
+      by: ["inventoryItemId", "type"],
+      where: { createdAt: window },
+      _sum: { quantity: true },
+    }),
+    prisma.orderItem.groupBy({
+      by: ["menuItemId"],
+      where: { order: { status: "COMPLETED", createdAt: window }, menuItem: { recipes: { some: {} } } },
+      _sum: { quantity: true },
+    }),
+    prisma.usageLog.findMany({
+      where: { reversedAt: null, createdAt: window },
+      select: { menuItemId: true, name: true, quantity: true },
+    }),
+    prisma.menuItem.findMany({ where: { recipes: { some: {} } }, select: { id: true, name: true } }),
+  ]);
+
+  const afterRange = new Map(after.map((a) => [a.inventoryItemId, Number(a._sum.quantity ?? 0)]));
+  const inRange = new Map<string, Partial<Record<MovementType, number>>>();
+  for (const g of inside) {
+    const t = inRange.get(g.inventoryItemId) ?? {};
+    t[g.type] = (t[g.type] ?? 0) + Number(g._sum.quantity ?? 0);
+    inRange.set(g.inventoryItemId, t);
+  }
+
+  const rows = buildStockRows(
+    items.map((i) => ({
+      id: i.id,
+      name: i.name,
+      unit: i.unit,
+      quantity: Number(i.quantity),
+      unitCost: Number(i.unitCost),
+      reorderLevel: Number(i.reorderLevel),
+      archived: i.archived,
+    })),
+    afterRange,
+    inRange,
+  );
+
+  const names = new Map(recipeItems.map((m) => [m.id, m.name]));
+  const menuUsage = new Map<string, { name: string; pos: number; manual: number }>();
+  for (const p of posSold) {
+    menuUsage.set(p.menuItemId, { name: names.get(p.menuItemId) ?? "Unknown item", pos: p._sum.quantity ?? 0, manual: 0 });
+  }
+  for (const l of manualLogs) {
+    const key = l.menuItemId ?? `deleted:${l.name}`;
+    const row = menuUsage.get(key) ?? { name: l.name, pos: 0, manual: 0 };
+    row.manual += l.quantity;
+    menuUsage.set(key, row);
+  }
+
+  return {
+    range: { fromYmd: range.fromYmd, toYmd: range.toYmd, period: range.period },
+    rows,
+    totals: {
+      closingValue: round2(rows.reduce((s, r) => s + r.closingValue, 0)),
+      purchasedValue: round2(rows.reduce((s, r) => s + r.purchased * r.unitCost, 0)),
+      usedValue: round2(rows.reduce((s, r) => s + (r.posUsed + r.manualUsed) * r.unitCost, 0)),
+      wasteValue: round2(rows.reduce((s, r) => s + r.wasted * r.unitCost, 0)),
+      lowCount: rows.filter((r) => !r.archived && r.closing <= r.reorderLevel).length,
+    },
+    menuItems: [...menuUsage.values()].sort((a, b) => b.pos + b.manual - (a.pos + a.manual)),
+  };
+}

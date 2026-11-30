@@ -9,6 +9,7 @@ import {
   Boxes,
   ChefHat,
   ClipboardList,
+  CookingPot,
   History,
   LayoutDashboard,
   LogOut,
@@ -46,6 +47,7 @@ const groups: { label: string; items: NavItem[] }[] = [
     items: [
       { href: "/menu", label: "Menu", icon: UtensilsCrossed, capability: "menu:view" },
       { href: "/inventory", label: "Inventory", icon: Boxes, capability: "inventory:view" },
+      { href: "/manual-usage", label: "Manual usage", icon: CookingPot, capability: "inventory:usage" },
       { href: "/purchases", label: "Deliveries", icon: ClipboardList, capability: "inventory:view" },
       { href: "/suppliers", label: "Suppliers", icon: Truck, capability: "suppliers" },
     ],

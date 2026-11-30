@@ -1,4 +1,5 @@
 import { cache } from "react";
+import type { StockDeductionMode } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { isValidTimeZone } from "@/lib/dates";
 
@@ -12,6 +13,7 @@ export type AppSettings = {
   taxRate: number;
   receiptFooter: string | null;
   allowNegativeStock: boolean;
+  stockDeductionMode: StockDeductionMode;
 };
 
 function defaultTimezone() {
@@ -42,5 +44,6 @@ export const getSettings = cache(async (): Promise<AppSettings> => {
     taxRate: Number(row.taxRate),
     receiptFooter: row.receiptFooter,
     allowNegativeStock: row.allowNegativeStock,
+    stockDeductionMode: row.stockDeductionMode,
   };
 });

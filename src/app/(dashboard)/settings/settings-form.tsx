@@ -33,6 +33,7 @@ export function SettingsForm({ initial, timezones }: { initial: AppSettings; tim
     taxPercent: String(+(initial.taxRate * 100).toFixed(4)),
     receiptFooter: initial.receiptFooter ?? "",
     allowNegativeStock: initial.allowNegativeStock,
+    stockDeductionMode: initial.stockDeductionMode,
   });
   const [busy, setBusy] = useState(false);
 
@@ -61,6 +62,7 @@ export function SettingsForm({ initial, timezones }: { initial: AppSettings; tim
         taxRate: tax / 100,
         receiptFooter: form.receiptFooter,
         allowNegativeStock: form.allowNegativeStock,
+        stockDeductionMode: form.stockDeductionMode,
       },
     });
     setBusy(false);
@@ -126,7 +128,36 @@ export function SettingsForm({ initial, timezones }: { initial: AppSettings; tim
       </Card>
 
       <Card>
-        <CardHeader title="Stock" />
+        <CardHeader title="Stock" description="Recipes on menu items say how much of each ingredient one item (a plate, a piece, a glass) uses." />
+        <fieldset className="mb-4">
+          <legend className="mb-2 text-[13px] font-medium text-ink-2">Take ingredients out of stock</legend>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {(
+              [
+                ["POS", "Automatically on each POS sale", "Selling 5 of an item with 250 g meat each deducts 1.25 kg straight away. Use Manual usage only for items not sold through the POS."],
+                ["MANUAL", "Manually by entered quantity", "POS sales do not touch stock. Staff enter how many of each item were made on the Manual usage page, and stock is deducted from that."],
+              ] as const
+            ).map(([value, label, help]) => (
+              <label
+                key={value}
+                className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm ${form.stockDeductionMode === value ? "border-ink bg-sunken/50" : "border-line"}`}
+              >
+                <input
+                  type="radio"
+                  name="stockDeductionMode"
+                  value={value}
+                  checked={form.stockDeductionMode === value}
+                  onChange={() => setForm({ ...form, stockDeductionMode: value })}
+                  className="mt-0.5 size-4 accent-ink"
+                />
+                <span>
+                  {label}
+                  <span className="block text-[12.5px] text-muted">{help}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
         <label className="flex items-start gap-3 text-sm">
           <input
             type="checkbox"

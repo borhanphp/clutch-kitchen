@@ -57,6 +57,13 @@ enum MovementType {
   ADJUSTMENT
   WASTE
   VOID_RETURN
+  USAGE
+}
+
+// How recipe ingredients leave stock: on every POS sale, or only when plates are counted manually.
+enum StockDeductionMode {
+  POS
+  MANUAL
 }
 
 model User {
@@ -74,20 +81,22 @@ model User {
   stockMovements StockMovement[]
   purchases      Purchase[]
   auditLogs      AuditLog[]
+  usageLogs      UsageLog[]
 }
 
 model Setting {
-  id                 String   @id @default("default")
-  restaurantName     String   @default("Clutch Kitchen")
+  id                 String             @id @default("default")
+  restaurantName     String             @default("Clutch Kitchen")
   address            String?
   phone              String?
-  currency           String   @default("USD")
-  locale             String   @default("en-US")
-  timezone           String   @default("UTC")
-  taxRate            Decimal  @default(0.08) @db.Decimal(6, 4)
+  currency           String             @default("USD")
+  locale             String             @default("en-US")
+  timezone           String             @default("UTC")
+  taxRate            Decimal            @default(0.08) @db.Decimal(6, 4)
   receiptFooter      String?
-  allowNegativeStock Boolean  @default(false)
-  updatedAt          DateTime @updatedAt
+  allowNegativeStock Boolean            @default(false)
+  stockDeductionMode StockDeductionMode @default(POS)
+  updatedAt          DateTime           @updatedAt
 }
 
 model Category {
@@ -112,6 +121,7 @@ model MenuItem {
   updatedAt   DateTime           @updatedAt
   recipes     RecipeIngredient[]
   orderItems  OrderItem[]
+  usageLogs   UsageLog[]
 
   @@unique([categoryId, name])
 }
@@ -184,12 +194,32 @@ model StockMovement {
   order           Order?        @relation(fields: [orderId], references: [id], onDelete: SetNull)
   purchaseId      String?
   purchase        Purchase?     @relation(fields: [purchaseId], references: [id], onDelete: SetNull)
+  usageLogId      String?
+  usageLog        UsageLog?     @relation(fields: [usageLogId], references: [id], onDelete: SetNull)
   userId          String?
   user            User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
   createdAt       DateTime      @default(now())
 
   @@index([inventoryItemId, createdAt])
   @@index([type, createdAt])
+}
+
+// Units of a menu item (plates, pieces, glasses) counted by hand; each one deducts its recipe from stock.
+model UsageLog {
+  id          String          @id @default(cuid())
+  menuItemId  String?
+  menuItem    MenuItem?       @relation(fields: [menuItemId], references: [id], onDelete: SetNull)
+  name        String
+  quantity    Int             @map("plates")
+  note        String?
+  createdById String
+  createdBy   User            @relation(fields: [createdById], references: [id])
+  reversedAt  DateTime?
+  createdAt   DateTime        @default(now())
+  movements   StockMovement[]
+
+  @@index([createdAt])
+  @@index([menuItemId, createdAt])
 }
 
 model Order {

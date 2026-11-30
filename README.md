@@ -56,7 +56,7 @@ Role changes and deactivations take effect on the user's next request.
 ## Setup
 
 ```bash
-cp .env.example .env           # set DATABASE_URL and a strong NEXTAUTH_SECRET
+cp .env.example .env           # set DATABASE_URL (+ DIRECT_URL on Supabase) and NEXTAUTH_SECRET
 docker compose up -d           # optional: local Postgres
 npm install
 npm run db:migrate             # or `npm run db:deploy` in production
@@ -65,6 +65,22 @@ npm run dev
 ```
 
 The seed refuses to run when `NODE_ENV=production` unless `ALLOW_DESTRUCTIVE_SEED=true` is set.
+
+### Using Supabase
+
+The app uses Supabase as its PostgreSQL database through Prisma (Supabase Auth and Storage are not used).
+
+1. Create a project at [supabase.com](https://supabase.com) and note the database password.
+2. Open **Connect → ORMs → Prisma** and copy the two connection strings into `.env`:
+   - `DATABASE_URL`: the **transaction pooler** (port `6543`), ending in `?pgbouncer=true&connection_limit=5`. The app uses it.
+   - `DIRECT_URL`: the **session pooler** (port `5432`). Migrations use it, because they cannot run through the transaction pooler.
+3. Create the tables and, if you want demo data, seed them:
+   ```bash
+   npm run db:deploy
+   npm run db:seed    # optional, WIPES ALL TABLES
+   ```
+
+Use the pooler hosts (`*.pooler.supabase.com`), not the direct `db.<ref>.supabase.co` host: the direct host is IPv6-only unless you buy the IPv4 add-on. Prisma talks to the database as the `postgres` role, so Supabase row-level security does not apply. Keep the connection strings server-side.
 
 ### Demo accounts (development only)
 

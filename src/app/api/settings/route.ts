@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { StockDeductionMode } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { parseBody, route } from "@/lib/api";
 import { audit } from "@/lib/audit";
@@ -40,6 +41,7 @@ const schema = z.object({
   taxRate: z.number().min(0).max(1).optional(),
   receiptFooter: optionalText(300),
   allowNegativeStock: z.boolean().optional(),
+  stockDeductionMode: z.nativeEnum(StockDeductionMode).optional(),
 });
 
 export const GET = route("settings", async () => getSettings());

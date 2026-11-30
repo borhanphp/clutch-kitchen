@@ -55,6 +55,8 @@ export async function createOrder(input: CreateOrderInput, userId: string, setti
       throw new ApiError(409, "One or more items are no longer available. Refresh the menu.");
     }
     const byId = new Map(menuItems.map((m) => [m.id, m]));
+    // In MANUAL mode recipes still price COGS, but stock only moves through manual usage entries.
+    const deductOnSale = settings.stockDeductionMode !== "MANUAL";
 
     const deductions = new Map<string, number>();
     const lines = input.items.map((line) => {
@@ -64,8 +66,10 @@ export async function createOrder(input: CreateOrderInput, userId: string, setti
       if (menuItem.recipes.length > 0) {
         unitCogs = 0;
         for (const r of menuItem.recipes) {
-          const used = Number(r.quantityUsed) * line.quantity;
-          deductions.set(r.inventoryItemId, (deductions.get(r.inventoryItemId) ?? 0) + used);
+          if (deductOnSale) {
+            const used = Number(r.quantityUsed) * line.quantity;
+            deductions.set(r.inventoryItemId, (deductions.get(r.inventoryItemId) ?? 0) + used);
+          }
           unitCogs += Number(r.quantityUsed) * Number(r.inventoryItem.unitCost);
         }
       }

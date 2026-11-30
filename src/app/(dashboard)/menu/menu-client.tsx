@@ -20,6 +20,7 @@ import { ConfirmDialog, Modal } from "@/components/modal";
 import { Badge, Button, Card, EmptyState, Field, Input, PageHeader, Select, TextArea } from "@/components/ui";
 import { api } from "@/lib/client-api";
 import { cn } from "@/lib/format";
+import { fromStockUnits, preferredUnit, toStockUnits, unitOptions } from "@/lib/units";
 
 type Recipe = { inventoryItemId: string; quantityUsed: number };
 type Item = {
@@ -315,21 +316,27 @@ function ItemEditor({
     cost: item?.cost != null ? String(item.cost) : "",
     categoryId: item?.categoryId ?? categories[0]?.id ?? "",
   });
-  const [recipes, setRecipes] = useState<{ inventoryItemId: string; quantityUsed: string }[]>(
-    item?.recipes.map((r) => ({ inventoryItemId: r.inventoryItemId, quantityUsed: String(r.quantityUsed) })) ?? [],
+  const stockById = new Map(inventory.map((s) => [s.id, s]));
+  // `unit` is the unit the amount is typed in (e.g. g); it is converted to the stock unit (e.g. kg) on save.
+  const [recipes, setRecipes] = useState<{ inventoryItemId: string; quantityUsed: string; unit: string }[]>(
+    () =>
+      item?.recipes.map((r) => {
+        const unit = preferredUnit(stockById.get(r.inventoryItemId)?.unit ?? "", r.quantityUsed);
+        return { inventoryItemId: r.inventoryItemId, quantityUsed: String(fromStockUnits(r.quantityUsed, unit)), unit: unit.label };
+      }) ?? [],
   );
   const [busy, setBusy] = useState(false);
 
-  const stockById = new Map(inventory.map((s) => [s.id, s]));
-  const recipeCost = recipes.reduce(
-    (s, r) => s + (Number(r.quantityUsed) || 0) * (stockById.get(r.inventoryItemId)?.unitCost ?? 0),
-    0,
-  );
+  const stockQty = (r: (typeof recipes)[number]) => {
+    const options = unitOptions(stockById.get(r.inventoryItemId)?.unit ?? "");
+    return toStockUnits(Number(r.quantityUsed) || 0, options.find((o) => o.label === r.unit) ?? options[0]);
+  };
+  const recipeCost = recipes.reduce((s, r) => s + stockQty(r) * (stockById.get(r.inventoryItemId)?.unitCost ?? 0), 0);
   const price = Number(form.price) || 0;
   const cost = recipes.length ? recipeCost : Number(form.cost) || 0;
   const margin = price > 0 ? (price - cost) / price : 0;
   const used = new Set(recipes.map((r) => r.inventoryItemId));
-  const recipeInvalid = recipes.some((r) => !r.inventoryItemId || !(Number(r.quantityUsed) > 0));
+  const recipeInvalid = recipes.some((r) => !r.inventoryItemId || !(stockQty(r) > 0));
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -340,7 +347,7 @@ function ItemEditor({
       price: Number(form.price),
       cost: form.cost === "" ? null : Number(form.cost),
       categoryId: form.categoryId,
-      recipes: recipes.map((r) => ({ inventoryItemId: r.inventoryItemId, quantityUsed: Number(r.quantityUsed) })),
+      recipes: recipes.map((r) => ({ inventoryItemId: r.inventoryItemId, quantityUsed: stockQty(r) })),
     };
     const res = item ? await api(`/api/menu/items/${item.id}`, { method: "PATCH", body }) : await api("/api/menu/items", { body });
     setBusy(false);
@@ -380,7 +387,7 @@ function ItemEditor({
           <div className="mb-2 flex items-center justify-between">
             <div>
               <h3 className="text-[14px] font-semibold">Recipe</h3>
-              <p className="text-[12.5px] text-muted">Ingredients used per portion. These are deducted from stock on each sale.</p>
+              <p className="text-[12.5px] text-muted">Ingredients used for one of this item (one plate, one piece), e.g. 250 g of meat. Deducted from stock on each POS sale or manual usage entry.</p>
             </div>
             <Button
               type="button"
@@ -388,7 +395,10 @@ function ItemEditor({
               variant="secondary"
               icon={Plus}
               disabled={inventory.length === used.size}
-              onClick={() => setRecipes([...recipes, { inventoryItemId: inventory.find((s) => !used.has(s.id))?.id ?? "", quantityUsed: "" }])}
+              onClick={() => {
+                const next = inventory.find((s) => !used.has(s.id));
+                setRecipes([...recipes, { inventoryItemId: next?.id ?? "", quantityUsed: "", unit: next?.unit ?? "" }]);
+              }}
             >
               Ingredient
             </Button>
@@ -401,13 +411,20 @@ function ItemEditor({
             <div className="space-y-2">
               {recipes.map((r, idx) => {
                 const stock = stockById.get(r.inventoryItemId);
-                const lineCost = (Number(r.quantityUsed) || 0) * (stock?.unitCost ?? 0);
+                const lineCost = stockQty(r) * (stock?.unitCost ?? 0);
+                const options = unitOptions(stock?.unit ?? "");
                 return (
                   <div key={idx} className="grid grid-cols-[1fr_130px_80px_32px] items-center gap-2">
                     <Select
                       value={r.inventoryItemId}
                       aria-label="Ingredient"
-                      onChange={(e) => setRecipes(recipes.map((x, i) => (i === idx ? { ...x, inventoryItemId: e.target.value } : x)))}
+                      onChange={(e) =>
+                        setRecipes(
+                          recipes.map((x, i) =>
+                            i === idx ? { ...x, inventoryItemId: e.target.value, unit: stockById.get(e.target.value)?.unit ?? "" } : x,
+                          ),
+                        )
+                      }
                     >
                       {inventory
                         .filter((s) => s.id === r.inventoryItemId || !used.has(s.id))
@@ -426,9 +443,24 @@ function ItemEditor({
                         aria-label="Quantity used"
                         value={r.quantityUsed}
                         onChange={(e) => setRecipes(recipes.map((x, i) => (i === idx ? { ...x, quantityUsed: e.target.value } : x)))}
-                        className="pr-10"
+                        className={options.length > 1 ? "pr-14" : "pr-10"}
                       />
-                      <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[12px] text-faint">{stock?.unit}</span>
+                      {options.length > 1 ? (
+                        <select
+                          aria-label="Unit"
+                          value={r.unit}
+                          onChange={(e) => setRecipes(recipes.map((x, i) => (i === idx ? { ...x, unit: e.target.value } : x)))}
+                          className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded bg-transparent text-[12px] text-muted outline-none"
+                        >
+                          {options.map((o) => (
+                            <option key={o.label} value={o.label}>
+                              {o.label}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[12px] text-faint">{stock?.unit}</span>
+                      )}
                     </div>
                     <span className="num text-right text-[13px] text-muted">{fmt.money(lineCost)}</span>
                     <button type="button" onClick={() => setRecipes(recipes.filter((_, i) => i !== idx))} className="grid place-items-center text-faint hover:text-bad" aria-label="Remove ingredient">

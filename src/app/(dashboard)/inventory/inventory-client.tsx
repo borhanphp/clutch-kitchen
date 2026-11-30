@@ -4,7 +4,9 @@ import { useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import {
   ArchiveRestore,
+  BarChart3,
   Boxes,
+  CookingPot,
   History,
   PackagePlus,
   Pencil,
@@ -32,6 +34,7 @@ import {
   td,
   th,
   theadRow,
+  type Tone,
 } from "@/components/ui";
 import { api } from "@/lib/client-api";
 import { cn, enumLabel } from "@/lib/format";
@@ -66,7 +69,7 @@ export function InventoryClient({
   const router = useRouter();
   const pathname = usePathname();
   const toast = useToast();
-  const { fmt } = useApp();
+  const { fmt, can } = useApp();
   const [q, setQ] = useState(query);
   const [editing, setEditing] = useState<Item | "new" | null>(null);
   const [adjusting, setAdjusting] = useState<Item | null>(null);
@@ -99,7 +102,18 @@ export function InventoryClient({
         title="Inventory"
         description="Stock on hand, valued at weighted average cost."
         actions={
-          canEdit ? (
+          <>
+            {can("reports:full") ? (
+              <ButtonLink href="/reports/stock" icon={BarChart3}>
+                Stock report
+              </ButtonLink>
+            ) : null}
+            {can("inventory:usage") ? (
+              <ButtonLink href="/manual-usage" icon={CookingPot}>
+                Manual usage
+              </ButtonLink>
+            ) : null}
+            {canEdit ? (
             <>
               <ButtonLink href="/purchases/new" icon={PackagePlus}>
                 Receive delivery
@@ -108,7 +122,8 @@ export function InventoryClient({
                 Stock item
               </Button>
             </>
-          ) : null
+            ) : null}
+          </>
         }
       />
 
@@ -427,12 +442,13 @@ type Movement = {
   createdAt: string;
 };
 
-const MOVEMENT_TONE: Record<string, "good" | "bad" | "warn" | "neutral" | "info"> = {
+const MOVEMENT_TONE: Record<string, Tone> = {
   PURCHASE: "good",
   SALE: "neutral",
   ADJUSTMENT: "info",
   WASTE: "bad",
   VOID_RETURN: "warn",
+  USAGE: "accent",
 };
 
 function HistoryModal({ item, onClose }: { item: Item; onClose: () => void }) {
