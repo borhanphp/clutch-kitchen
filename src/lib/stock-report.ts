@@ -43,14 +43,16 @@ export function buildStockRows(
       const net = Object.values(t).reduce((s, q) => s + (q ?? 0), 0);
       const closing = round4(item.quantity - (afterRange.get(item.id) ?? 0));
       const opening = round4(closing - net);
+      // Usage is stored as negative movements; report it as a positive amount used (never -0).
+      const used = (q?: number) => (q ? round4(-q) : 0);
       return {
         ...item,
         opening,
         purchased: round4(t.PURCHASE ?? 0),
-        posUsed: round4(-(t.SALE ?? 0)),
-        manualUsed: round4(-(t.USAGE ?? 0)),
+        posUsed: used(t.SALE),
+        manualUsed: used(t.USAGE),
         voidReturned: round4(t.VOID_RETURN ?? 0),
-        wasted: round4(-(t.WASTE ?? 0)),
+        wasted: used(t.WASTE),
         adjusted: round4(t.ADJUSTMENT ?? 0),
         closing,
         closingValue: round2(Math.max(closing, 0) * item.unitCost),
