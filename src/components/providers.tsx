@@ -2,11 +2,15 @@
 
 import { SessionProvider } from "next-auth/react";
 import { ToastProvider } from "@/components/toast";
+import { I18nProvider } from "@/components/i18n-provider";
+import type { Lang } from "@/lib/i18n";
 
-export function Providers({ children }: { children: React.ReactNode }) {
+export function Providers({ lang, children }: { lang: Lang; children: React.ReactNode }) {
   return (
     <SessionProvider refetchOnWindowFocus={false}>
-      <ToastProvider>{children}</ToastProvider>
+      <I18nProvider lang={lang}>
+        <ToastProvider>{children}</ToastProvider>
+      </I18nProvider>
     </SessionProvider>
   );
 }

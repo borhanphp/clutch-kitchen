@@ -15,14 +15,16 @@ import {
   th,
   theadRow,
 } from "@/components/ui";
+import { getT, titled } from "@/lib/i18n-server";
 
-export const metadata = { title: "Deliveries" };
+export const generateMetadata = titled("Deliveries");
 const PAGE_SIZE = 25;
 
 export default async function PurchasesPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
   const session = await requireCapability("inventory:view");
   const page = Math.max(Number((await searchParams).page) || 1, 1);
   const fmt = makeFormatter(await getSettings());
+  const t = await getT();
 
   const [purchases, total] = await Promise.all([
     prisma.purchase.findMany({
@@ -41,28 +43,28 @@ export default async function PurchasesPage({ searchParams }: { searchParams: Pr
   return (
     <div>
       <PageHeader
-        title="Deliveries"
-        description="Stock received from suppliers. Receiving updates quantities and weighted average cost."
+        title={t("Deliveries")}
+        description={t("Stock received from suppliers. Receiving updates quantities and weighted average cost.")}
         actions={
           can(session.user.role, "inventory:edit") ? (
             <ButtonLink href="/purchases/new" variant="primary" icon={PackagePlus}>
-              Receive delivery
+              {t("Receive delivery")}
             </ButtonLink>
           ) : null
         }
       />
       {purchases.length === 0 ? (
-        <EmptyState icon={ClipboardList} title="No deliveries yet" description="Record supplier deliveries to keep stock and costs accurate." />
+        <EmptyState icon={ClipboardList} title={t("No deliveries yet")} description={t("Record supplier deliveries to keep stock and costs accurate.")} />
       ) : (
         <TableWrap>
           <thead>
             <tr className={theadRow}>
-              <th className={th}>Received</th>
-              <th className={th}>Supplier</th>
-              <th className={th}>Reference</th>
-              <th className={th}>Items</th>
-              <th className={th}>By</th>
-              <th className={`${th} text-right`}>Total</th>
+              <th className={th}>{t("Received")}</th>
+              <th className={th}>{t("Supplier")}</th>
+              <th className={th}>{t("Reference")}</th>
+              <th className={th}>{t("Items")}</th>
+              <th className={th}>{t("By")}</th>
+              <th className={`${th} text-right`}>{t("Total")}</th>
             </tr>
           </thead>
           <tbody>
@@ -76,7 +78,7 @@ export default async function PurchasesPage({ searchParams }: { searchParams: Pr
                     .slice(0, 3)
                     .map((m) => `${m.inventoryItem.name} ${fmt.number(Number(m.quantity), 3)}${m.inventoryItem.unit}`)
                     .join(", ")}
-                  {p.movements.length > 3 ? <span className="text-muted"> +{p.movements.length - 3} more</span> : null}
+                  {p.movements.length > 3 ? <span className="text-muted"> {t("+{n} more", { n: p.movements.length - 3 })}</span> : null}
                   {p.note ? <p className="text-[12px] text-faint">{p.note}</p> : null}
                 </td>
                 <td className={td}>{p.createdBy.name}</td>
@@ -86,7 +88,7 @@ export default async function PurchasesPage({ searchParams }: { searchParams: Pr
           </tbody>
         </TableWrap>
       )}
-      <Pagination page={page} pageCount={Math.ceil(total / PAGE_SIZE)} total={total} hrefFor={(p) => `/purchases?page=${p}`} noun="deliveries" />
+      <Pagination page={page} pageCount={Math.ceil(total / PAGE_SIZE)} total={total} hrefFor={(p) => `/purchases?page=${p}`} noun={t("deliveries")} t={t} />
     </div>
   );
 }

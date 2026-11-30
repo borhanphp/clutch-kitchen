@@ -14,10 +14,12 @@ import {
   LayoutDashboard,
   LogOut,
   Menu as MenuIcon,
+  Moon,
   ReceiptText,
   Settings,
   ShieldCheck,
   ShoppingBag,
+  Sun,
   Truck,
   UserCircle,
   Users,
@@ -27,6 +29,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useApp } from "@/components/app-context";
+import { useT } from "@/components/i18n-provider";
+import { useTheme } from "@/components/theme";
 import { cn, enumLabel } from "@/lib/format";
 import type { Capability } from "@/lib/permissions";
 
@@ -72,6 +76,8 @@ const groups: { label: string; items: NavItem[] }[] = [
 function NavContent({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
   const { user, settings, can } = useApp();
+  const t = useT();
+  const { resolved, setTheme } = useTheme();
 
   return (
     <div className="flex h-full flex-col">
@@ -94,7 +100,7 @@ function NavContent({ onNavigate }: { onNavigate?: () => void }) {
           return (
             <div key={group.label}>
               <p className="mb-1 px-2.5 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-faint">
-                {group.label}
+                {t(group.label)}
               </p>
               <ul className="space-y-0.5">
                 {visible.map((item) => {
@@ -120,7 +126,7 @@ function NavContent({ onNavigate }: { onNavigate?: () => void }) {
                           )}
                           aria-hidden
                         />
-                        {item.label}
+                        {t(item.label)}
                       </Link>
                     </li>
                   );
@@ -137,7 +143,7 @@ function NavContent({ onNavigate }: { onNavigate?: () => void }) {
           onClick={onNavigate}
           className="flex items-center gap-2.5 rounded-lg px-2 py-2 hover:bg-sunken"
         >
-          <div className="grid size-8 place-items-center rounded-full bg-ink text-[12px] font-semibold text-white">
+          <div className="grid size-8 place-items-center rounded-full bg-ink text-[12px] font-semibold text-on-ink">
             {user.name
               .split(" ")
               .map((p) => p[0])
@@ -148,17 +154,24 @@ function NavContent({ onNavigate }: { onNavigate?: () => void }) {
             <p className="truncate text-[13px] font-medium">{user.name}</p>
             <p className="flex items-center gap-1 text-[11.5px] text-muted">
               {user.role === "OWNER" ? <ShieldCheck className="size-3" aria-hidden /> : null}
-              {enumLabel(user.role)}
+              {t(enumLabel(user.role))}
             </p>
           </div>
           <UserCircle className="size-4 text-faint" aria-hidden />
         </Link>
         <button
+          onClick={() => setTheme(resolved === "dark" ? "light" : "dark")}
+          className="mt-1 flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] text-muted hover:bg-sunken hover:text-ink"
+        >
+          {resolved === "dark" ? <Sun className="size-4" aria-hidden /> : <Moon className="size-4" aria-hidden />}
+          {resolved === "dark" ? t("Light mode") : t("Dark mode")}
+        </button>
+        <button
           onClick={() => signOut({ callbackUrl: "/login" })}
           className="mt-1 flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] text-muted hover:bg-sunken hover:text-ink"
         >
           <LogOut className="size-4" aria-hidden />
-          Sign out
+          {t("Sign out")}
         </button>
       </div>
     </div>
@@ -169,6 +182,7 @@ export function Sidebar() {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
   const { settings } = useApp();
+  const t = useT();
 
   useEffect(() => setOpen(false), [pathname]);
 
@@ -182,7 +196,7 @@ export function Sidebar() {
         <button
           onClick={() => setOpen(true)}
           className="-ml-1 rounded-md p-1.5 hover:bg-sunken"
-          aria-label="Open navigation"
+          aria-label={t("Open navigation")}
         >
           <MenuIcon className="size-5" />
         </button>
@@ -191,12 +205,12 @@ export function Sidebar() {
 
       {open ? (
         <div className="fixed inset-0 z-40 lg:hidden">
-          <div className="absolute inset-0 bg-ink/40" onClick={() => setOpen(false)} />
+          <div className="absolute inset-0 bg-black/50" onClick={() => setOpen(false)} />
           <aside className="absolute inset-y-0 left-0 w-[272px] bg-paper shadow-pop">
             <button
               onClick={() => setOpen(false)}
               className="absolute right-3 top-5 rounded-md p-1 text-muted hover:bg-sunken"
-              aria-label="Close navigation"
+              aria-label={t("Close navigation")}
             >
               <X className="size-4" />
             </button>

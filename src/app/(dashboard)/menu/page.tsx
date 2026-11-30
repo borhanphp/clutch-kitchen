@@ -2,8 +2,9 @@ import { requireCapability } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { can } from "@/lib/permissions";
 import { MenuClient } from "./menu-client";
+import { titled } from "@/lib/i18n-server";
 
-export const metadata = { title: "Menu" };
+export const generateMetadata = titled("Menu");
 
 export default async function MenuPage() {
   const session = await requireCapability("menu:view");

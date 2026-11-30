@@ -4,8 +4,9 @@ import { getSettings } from "@/lib/settings";
 import { todayYmd } from "@/lib/dates";
 import { expenseWhere } from "@/lib/expenses";
 import { ExpensesClient } from "./expenses-client";
+import { titled } from "@/lib/i18n-server";
 
-export const metadata = { title: "Expenses" };
+export const generateMetadata = titled("Expenses");
 const PAGE_SIZE = 25;
 
 type SP = { category?: string; from?: string; to?: string; q?: string; page?: string };

@@ -25,6 +25,7 @@ import { Button, buttonClass, EmptyState, Field, Input } from "@/components/ui";
 import { api } from "@/lib/client-api";
 import { computeTotals, settlePayments, type DiscountInput } from "@/lib/pricing";
 import { cn } from "@/lib/format";
+import { useT } from "@/components/i18n-provider";
 
 type MenuItem = { id: string; name: string; price: number; description: string | null };
 type Category = { id: string; name: string; items: MenuItem[] };
@@ -64,6 +65,7 @@ export function PosClient({ categories }: { categories: Category[] }) {
   const router = useRouter();
   const toast = useToast();
   const { fmt, settings } = useApp();
+  const t = useT();
 
   const [activeCat, setActiveCat] = useState<string>("all");
   const [query, setQuery] = useState("");
@@ -173,8 +175,8 @@ export function PosClient({ categories }: { categories: Category[] }) {
   if (categories.length === 0) {
     return (
       <EmptyState
-        title="No items on sale"
-        description="Add menu items (and make sure they're enabled) before taking orders."
+        title={t("No items on sale")}
+        description={t("Add menu items (and make sure they're enabled) before taking orders.")}
       />
     );
   }
@@ -184,21 +186,21 @@ export function PosClient({ categories }: { categories: Category[] }) {
       {/* Menu */}
       <section className="min-w-0">
         <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center">
-          <h1 className="text-[22px] font-semibold tracking-tight">Point of sale</h1>
+          <h1 className="text-[22px] font-semibold tracking-tight">{t("Point of sale")}</h1>
           <div className="relative sm:ml-auto sm:w-72">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-faint" aria-hidden />
             <Input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search menu"
+              placeholder={t("Search menu")}
               className="h-10 pl-9"
-              aria-label="Search menu"
+              aria-label={t("Search menu")}
             />
           </div>
         </div>
 
         <div className="-mx-1 mb-4 flex gap-1.5 overflow-x-auto px-1 pb-1">
-          {[{ id: "all", name: "All" }, ...categories].map((c) => (
+          {[{ id: "all", name: t("All") }, ...categories].map((c) => (
             <button
               key={c.id}
               onClick={() => {
@@ -208,7 +210,7 @@ export function PosClient({ categories }: { categories: Category[] }) {
               className={cn(
                 "whitespace-nowrap rounded-full border px-3.5 py-1.5 text-[13px] font-medium transition",
                 activeCat === c.id && !query
-                  ? "border-ink bg-ink text-white"
+                  ? "border-ink bg-ink text-on-ink"
                   : "border-line bg-surface text-ink-2 hover:border-line-strong",
               )}
             >
@@ -218,7 +220,7 @@ export function PosClient({ categories }: { categories: Category[] }) {
         </div>
 
         {items.length === 0 ? (
-          <p className="py-10 text-center text-sm text-muted">No items match “{query}”.</p>
+          <p className="py-10 text-center text-sm text-muted">{t("No items match “{query}”.", { query })}</p>
         ) : (
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 2xl:grid-cols-4">
             {items.map((item) => {
@@ -253,24 +255,24 @@ export function PosClient({ categories }: { categories: Category[] }) {
       <aside className="flex flex-col rounded-card border border-line bg-surface shadow-card xl:sticky xl:top-6 xl:max-h-[calc(100vh-48px)]">
         <div className="border-b border-line p-4">
           <div className="flex items-center justify-between">
-            <h2 className="font-semibold tracking-tight">Ticket</h2>
+            <h2 className="font-semibold tracking-tight">{t("Ticket")}</h2>
             {lines.length ? (
               <button onClick={reset} className="inline-flex items-center gap-1 text-[12.5px] text-muted hover:text-bad">
-                <Trash2 className="size-3.5" aria-hidden /> Clear
+                <Trash2 className="size-3.5" aria-hidden /> {t("Clear")}
               </button>
             ) : null}
           </div>
           <div className="mt-3 grid grid-cols-3 rounded-lg bg-sunken p-0.5">
-            {ORDER_TYPES.map((t) => (
+            {ORDER_TYPES.map((ot) => (
               <button
-                key={t.id}
-                onClick={() => setOrderType(t.id)}
+                key={ot.id}
+                onClick={() => setOrderType(ot.id)}
                 className={cn(
                   "rounded-md py-1.5 text-[13px] font-medium",
-                  orderType === t.id ? "bg-surface text-ink shadow-sm" : "text-muted",
+                  orderType === ot.id ? "bg-surface text-ink shadow-sm" : "text-muted",
                 )}
               >
-                {t.label}
+                {t(ot.label)}
               </button>
             ))}
           </div>
@@ -278,8 +280,8 @@ export function PosClient({ categories }: { categories: Category[] }) {
             <Input
               value={table}
               onChange={(e) => setTable(e.target.value)}
-              placeholder="Table number"
-              aria-label="Table number"
+              placeholder={t("Table number")}
+              aria-label={t("Table number")}
               className="mt-2"
               maxLength={20}
             />
@@ -288,7 +290,7 @@ export function PosClient({ categories }: { categories: Category[] }) {
 
         <div className="min-h-[120px] flex-1 overflow-y-auto px-4 py-2">
           {lines.length === 0 ? (
-            <p className="py-8 text-center text-sm text-muted">Tap items to start an order.</p>
+            <p className="py-8 text-center text-sm text-muted">{t("Tap items to start an order.")}</p>
           ) : (
             <ul className="divide-y divide-line">
               {lines.map((l) => (
@@ -305,15 +307,15 @@ export function PosClient({ categories }: { categories: Category[] }) {
                       <button
                         onClick={() => setNoteFor(l)}
                         className="rounded-md p-1.5 text-faint hover:bg-sunken hover:text-ink"
-                        aria-label={`Note for ${l.name}`}
+                        aria-label={t("Note for {name}", { name: l.name })}
                       >
                         <MessageSquarePlus className="size-4" />
                       </button>
-                      <button onClick={() => changeQty(l.uid, -1)} className="rounded-md border border-line p-1.5 hover:bg-sunken" aria-label="Decrease">
+                      <button onClick={() => changeQty(l.uid, -1)} className="rounded-md border border-line p-1.5 hover:bg-sunken" aria-label={t("Decrease")}>
                         <Minus className="size-3.5" />
                       </button>
                       <span className="num w-6 text-center text-sm">{l.quantity}</span>
-                      <button onClick={() => changeQty(l.uid, 1)} className="rounded-md border border-line p-1.5 hover:bg-sunken" aria-label="Increase">
+                      <button onClick={() => changeQty(l.uid, 1)} className="rounded-md border border-line p-1.5 hover:bg-sunken" aria-label={t("Increase")}>
                         <Plus className="size-3.5" />
                       </button>
                     </div>
@@ -327,23 +329,23 @@ export function PosClient({ categories }: { categories: Category[] }) {
         <div className="border-t border-line p-4">
           <div className="mb-3 flex flex-wrap gap-1.5">
             <Button size="sm" variant="secondary" icon={Percent} onClick={() => setDiscountOpen(true)} disabled={!lines.length}>
-              {discount ? (discount.type === "PERCENT" ? `${discount.value}% off` : `${fmt.money(discount.value)} off`) : "Discount"}
+              {discount ? t("{amount} off", { amount: discount.type === "PERCENT" ? `${discount.value}%` : fmt.money(discount.value) }) : t("Discount")}
             </Button>
             <Button size="sm" variant="secondary" onClick={() => setTipOpen(true)} disabled={!lines.length}>
-              {tip ? `Tip ${fmt.money(tip)}` : "Add tip"}
+              {tip ? t("Tip {amount}", { amount: fmt.money(tip) }) : t("Add tip")}
             </Button>
             <Button size="sm" variant="secondary" icon={MessageSquarePlus} onClick={() => setNoteFor({ uid: "order", menuItemId: "", name: "Order", unitPrice: 0, quantity: 0, note: orderNote })}>
-              {orderNote ? "Order note ✓" : "Order note"}
+              {orderNote ? `${t("Order note")} ✓` : t("Order note")}
             </Button>
           </div>
 
           <dl className="space-y-1 text-[13.5px]">
-            <Row label="Subtotal" value={fmt.money(totals.subtotal)} />
-            {totals.discount ? <Row label="Discount" value={`− ${fmt.money(totals.discount)}`} accent /> : null}
-            <Row label={`Tax (${+(settings.taxRate * 100).toFixed(3)}%)`} value={fmt.money(totals.tax)} muted />
-            {totals.tip ? <Row label="Tip" value={fmt.money(totals.tip)} muted /> : null}
+            <Row label={t("Subtotal")} value={fmt.money(totals.subtotal)} />
+            {totals.discount ? <Row label={t("Discount")} value={`− ${fmt.money(totals.discount)}`} accent /> : null}
+            <Row label={t("Tax ({pct}%)", { pct: +(settings.taxRate * 100).toFixed(3) })} value={fmt.money(totals.tax)} muted />
+            {totals.tip ? <Row label={t("Tip")} value={fmt.money(totals.tip)} muted /> : null}
             <div className="flex items-baseline justify-between border-t border-line pt-2">
-              <dt className="font-semibold">Total</dt>
+              <dt className="font-semibold">{t("Total")}</dt>
               <dd className="num text-[22px] font-semibold tracking-tight">{fmt.money(totals.total)}</dd>
             </div>
           </dl>
@@ -357,11 +359,11 @@ export function PosClient({ categories }: { categories: Category[] }) {
                     onClick={() => setMethod(m.id)}
                     className={cn(
                       "flex flex-col items-center gap-1 rounded-lg border py-2 text-[12px] font-medium",
-                      method === m.id ? "border-ink bg-ink text-white" : "border-line text-ink-2 hover:border-line-strong",
+                      method === m.id ? "border-ink bg-ink text-on-ink" : "border-line text-ink-2 hover:border-line-strong",
                     )}
                   >
                     <m.icon className="size-4" aria-hidden />
-                    {m.label}
+                    {t(m.label)}
                   </button>
                 ))}
               </div>
@@ -384,17 +386,17 @@ export function PosClient({ categories }: { categories: Category[] }) {
                       inputMode="decimal"
                       step="0.01"
                       min="0"
-                      placeholder="Cash received"
-                      aria-label="Cash received"
+                      placeholder={t("Cash received")}
+                      aria-label={t("Cash received")}
                       value={tendered}
                       onChange={(e) => setTendered(e.target.value)}
                     />
                     <div className="min-w-28 text-right text-[13px]">
                       {settlement.tenderShort ? (
-                        <span className="text-bad">Not enough</span>
+                        <span className="text-bad">{t("Not enough")}</span>
                       ) : settlement.changeDue ? (
                         <>
-                          <span className="text-muted">Change </span>
+                          <span className="text-muted">{t("Change")} </span>
                           <span className="num font-semibold">{fmt.money(settlement.changeDue)}</span>
                         </>
                       ) : null}
@@ -412,11 +414,11 @@ export function PosClient({ categories }: { categories: Category[] }) {
                       value={r.method}
                       onChange={(e) => setRows(rows.map((x) => (x.id === r.id ? { ...x, method: e.target.value as Method } : x)))}
                       className="h-8 rounded-md border border-line-strong bg-surface px-2 text-[13px]"
-                      aria-label={`Payment ${idx + 1} method`}
+                      aria-label={t("Payment {n} method", { n: idx + 1 })}
                     >
                       {METHODS.map((m) => (
                         <option key={m.id} value={m.id}>
-                          {m.label}
+                          {t(m.label)}
                         </option>
                       ))}
                     </select>
@@ -426,7 +428,7 @@ export function PosClient({ categories }: { categories: Category[] }) {
                       min="0"
                       className="h-8"
                       value={r.amount}
-                      aria-label={`Payment ${idx + 1} amount`}
+                      aria-label={t("Payment {n} amount", { n: idx + 1 })}
                       onChange={(e) => setRows(rows.map((x) => (x.id === r.id ? { ...x, amount: e.target.value } : x)))}
                     />
                     <button
@@ -436,10 +438,10 @@ export function PosClient({ categories }: { categories: Category[] }) {
                       }}
                       className="whitespace-nowrap rounded-md px-1.5 py-1 text-[12px] text-ember-600 hover:bg-ember-50"
                     >
-                      Rest
+                      {t("Rest")}
                     </button>
                     {rows.length > 1 ? (
-                      <button onClick={() => setRows(rows.filter((x) => x.id !== r.id))} className="p-1 text-faint hover:text-bad" aria-label="Remove payment">
+                      <button onClick={() => setRows(rows.filter((x) => x.id !== r.id))} className="p-1 text-faint hover:text-bad" aria-label={t("Remove payment")}>
                         <X className="size-4" />
                       </button>
                     ) : null}
@@ -449,7 +451,7 @@ export function PosClient({ categories }: { categories: Category[] }) {
                       type="number"
                       step="0.01"
                       min="0"
-                      placeholder="Cash received (optional)"
+                      placeholder={t("Cash received (optional)")}
                       className="mt-1.5 h-8"
                       value={r.tendered}
                       onChange={(e) => setRows(rows.map((x) => (x.id === r.id ? { ...x, tendered: e.target.value } : x)))}
@@ -462,16 +464,16 @@ export function PosClient({ categories }: { categories: Category[] }) {
                   onClick={() => setRows([...rows, { id: uid(), method: "CARD", amount: "", tendered: "" }])}
                   className="inline-flex items-center gap-1 text-ember-600 hover:underline"
                 >
-                  <Plus className="size-3.5" /> Add payment
+                  <Plus className="size-3.5" /> {t("Add payment")}
                 </button>
                 <span className={settlement.balanced ? "text-good" : "text-warn"}>
                   {settlement.balanced
                     ? settlement.changeDue
-                      ? `Balanced · change ${fmt.money(settlement.changeDue)}`
-                      : "Balanced"
+                      ? t("Balanced · change {amount}", { amount: fmt.money(settlement.changeDue) })
+                      : t("Balanced")
                     : settlement.remaining > 0
-                      ? `${fmt.money(settlement.remaining)} left`
-                      : `${fmt.money(-settlement.remaining)} over`}
+                      ? t("{amount} left", { amount: fmt.money(settlement.remaining) })
+                      : t("{amount} over", { amount: fmt.money(-settlement.remaining) })}
                 </span>
               </div>
             </div>
@@ -486,12 +488,12 @@ export function PosClient({ categories }: { categories: Category[] }) {
               disabled={!lines.length}
               aria-pressed={split}
               className="px-3"
-              title="Split payment"
+              title={t("Split payment")}
             >
-              {split ? "Single" : "Split"}
+              {split ? t("Single") : t("Split")}
             </Button>
             <Button variant="accent" size="lg" className="flex-1" disabled={!canCharge} onClick={charge}>
-              {busy ? "Charging…" : `Charge ${fmt.money(totals.total)}`}
+              {busy ? t("Charging…") : t("Charge {amount}", { amount: fmt.money(totals.total) })}
             </Button>
           </div>
         </div>
@@ -537,8 +539,8 @@ export function PosClient({ categories }: { categories: Category[] }) {
         base={totals.taxable}
         initial={tip}
         onClose={() => setTipOpen(false)}
-        onSave={(t) => {
-          setTip(t);
+        onSave={(amount) => {
+          setTip(amount);
           setTipOpen(false);
         }}
       />
@@ -546,16 +548,16 @@ export function PosClient({ categories }: { categories: Category[] }) {
       <Modal
         open={!!done}
         onClose={() => setDone(null)}
-        title={done ? `Order #${done.number} complete` : ""}
+        title={done ? t("Order #{n} complete", { n: done.number }) : ""}
         size="sm"
         footer={
           done ? (
             <>
               <a href={`/receipt/${done.id}`} target="_blank" rel="noreferrer" className={buttonClass("secondary")}>
-                <Printer className="size-4" aria-hidden /> Print receipt
+                <Printer className="size-4" aria-hidden /> {t("Print receipt")}
               </a>
               <Button data-autofocus onClick={() => setDone(null)}>
-                New order
+                {t("New order")}
               </Button>
             </>
           ) : null
@@ -563,15 +565,15 @@ export function PosClient({ categories }: { categories: Category[] }) {
       >
         {done ? (
           <div className="py-2 text-center">
-            <p className="text-sm text-muted">Total charged</p>
+            <p className="text-sm text-muted">{t("Total charged")}</p>
             <p className="num text-3xl font-semibold">{fmt.money(done.total)}</p>
             {done.change ? (
               <div className="mx-auto mt-4 w-fit rounded-xl bg-good-bg px-5 py-3 text-good">
-                <p className="text-[12px] font-medium uppercase tracking-wide">Change due</p>
+                <p className="text-[12px] font-medium uppercase tracking-wide">{t("Change due")}</p>
                 <p className="num text-2xl font-semibold">{fmt.money(done.change)}</p>
               </div>
             ) : null}
-            <p className="mt-4 text-[13px] text-muted">The ticket has been sent to the kitchen.</p>
+            <p className="mt-4 text-[13px] text-muted">{t("The ticket has been sent to the kitchen.")}</p>
           </div>
         ) : null}
       </Modal>
@@ -589,8 +591,9 @@ function Row({ label, value, muted, accent }: { label: string; value: string; mu
 }
 
 function NoteModal({ target, onClose, onSave }: { target: Line | null; onClose: () => void; onSave: (n: string) => void }) {
+  const t = useT();
   return (
-    <Modal open={!!target} onClose={onClose} title={target?.uid === "order" ? "Order note" : `Note for ${target?.name ?? ""}`} size="sm">
+    <Modal open={!!target} onClose={onClose} title={target?.uid === "order" ? t("Order note") : t("Note for {name}", { name: target?.name ?? "" })} size="sm">
       {target ? (
         <form
           onSubmit={(e) => {
@@ -598,14 +601,14 @@ function NoteModal({ target, onClose, onSave }: { target: Line | null; onClose: 
             onSave(String(new FormData(e.currentTarget).get("note") ?? "").trim());
           }}
         >
-          <Input name="note" defaultValue={target.note} placeholder={target.uid === "order" ? "e.g. Allergy: peanuts" : "e.g. No onions"} maxLength={target.uid === "order" ? 500 : 200} />
+          <Input name="note" defaultValue={target.note} placeholder={target.uid === "order" ? t("e.g. Allergy: peanuts") : t("e.g. No onions")} maxLength={target.uid === "order" ? 500 : 200} />
           <div className="mt-4 flex justify-end gap-2">
             {target.note ? (
               <Button type="button" variant="ghost" onClick={() => onSave("")}>
-                Remove
+                {t("Remove")}
               </Button>
             ) : null}
-            <Button type="submit">Save note</Button>
+            <Button type="submit">{t("Save note")}</Button>
           </div>
         </form>
       ) : null}
@@ -627,17 +630,18 @@ function DiscountModal({
   onSave: (d: DiscountInput) => void;
 }) {
   const { fmt } = useApp();
+  const t = useT();
   const [type, setType] = useState<"PERCENT" | "FIXED">(initial?.type ?? "PERCENT");
   const [value, setValue] = useState(initial ? String(initial.value) : "");
   const n = Number(value);
   const invalid = !value || n <= 0 || (type === "PERCENT" && n > 100) || (type === "FIXED" && n > subtotal);
 
   return (
-    <Modal open={open} onClose={onClose} title="Apply discount" size="sm">
+    <Modal open={open} onClose={onClose} title={t("Apply discount")} size="sm">
       <div className="grid grid-cols-2 rounded-lg bg-sunken p-0.5">
-        {(["PERCENT", "FIXED"] as const).map((t) => (
-          <button key={t} onClick={() => setType(t)} className={cn("rounded-md py-1.5 text-[13px] font-medium", type === t ? "bg-surface shadow-sm" : "text-muted")}>
-            {t === "PERCENT" ? "Percentage" : "Fixed amount"}
+        {(["PERCENT", "FIXED"] as const).map((kind) => (
+          <button key={kind} onClick={() => setType(kind)} className={cn("rounded-md py-1.5 text-[13px] font-medium", type === kind ? "bg-surface shadow-sm" : "text-muted")}>
+            {kind === "PERCENT" ? t("Percentage") : t("Fixed amount")}
           </button>
         ))}
       </div>
@@ -650,17 +654,17 @@ function DiscountModal({
           ))}
         </div>
       ) : null}
-      <Field label={type === "PERCENT" ? "Percent off" : "Amount off"} className="mt-3" hint={type === "FIXED" ? `Up to ${fmt.money(subtotal)}` : "Applied before tax"}>
+      <Field label={type === "PERCENT" ? t("Percent off") : t("Amount off")} className="mt-3" hint={type === "FIXED" ? t("Up to {amount}", { amount: fmt.money(subtotal) }) : t("Applied before tax")}>
         <Input type="number" step="0.01" min="0" value={value} onChange={(e) => setValue(e.target.value)} />
       </Field>
       <div className="mt-4 flex justify-end gap-2">
         {initial ? (
           <Button variant="ghost" onClick={() => onSave(null)}>
-            Remove discount
+            {t("Remove discount")}
           </Button>
         ) : null}
         <Button disabled={invalid} onClick={() => onSave({ type, value: n })}>
-          Apply
+          {t("Apply")}
         </Button>
       </div>
     </Modal>
@@ -681,24 +685,25 @@ function TipModal({
   onSave: (t: number) => void;
 }) {
   const { fmt } = useApp();
+  const t = useT();
   const [custom, setCustom] = useState(initial ? String(initial) : "");
   return (
-    <Modal open={open} onClose={onClose} title="Add tip" description="Tips are tracked separately from sales." size="sm">
+    <Modal open={open} onClose={onClose} title={t("Add tip")} description={t("Tips are tracked separately from sales.")} size="sm">
       <div className="grid grid-cols-4 gap-1.5">
         {[0, 10, 15, 20].map((p) => {
           const amt = Math.round(base * p) / 100;
           return (
             <button key={p} onClick={() => onSave(amt)} className="rounded-lg border border-line py-2 text-center hover:border-ink">
-              <span className="block text-[14px] font-semibold">{p ? `${p}%` : "None"}</span>
+              <span className="block text-[14px] font-semibold">{p ? `${p}%` : t("None")}</span>
               <span className="num block text-[12px] text-muted">{fmt.money(amt)}</span>
             </button>
           );
         })}
       </div>
-      <Field label="Custom amount" className="mt-3">
+      <Field label={t("Custom amount")} className="mt-3">
         <div className="flex gap-2">
           <Input type="number" step="0.01" min="0" value={custom} onChange={(e) => setCustom(e.target.value)} />
-          <Button onClick={() => onSave(Math.max(Number(custom) || 0, 0))}>Set</Button>
+          <Button onClick={() => onSave(Math.max(Number(custom) || 0, 0))}>{t("Set")}</Button>
         </div>
       </Field>
     </Modal>

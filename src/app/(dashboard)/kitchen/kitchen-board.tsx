@@ -7,6 +7,7 @@ import { Button } from "@/components/ui";
 import { api } from "@/lib/client-api";
 import { cn, enumLabel } from "@/lib/format";
 import type { KitchenTicket } from "@/lib/kitchen";
+import { useT } from "@/components/i18n-provider";
 
 type Status = KitchenTicket["kitchenStatus"];
 
@@ -20,6 +21,7 @@ const POLL_MS = 5000;
 
 export function KitchenBoard({ initial }: { initial: KitchenTicket[] }) {
   const toast = useToast();
+  const t = useT();
   const [tickets, setTickets] = useState(initial);
   const [now, setNow] = useState(() => Date.now());
   const [stale, setStale] = useState(false);
@@ -48,8 +50,8 @@ export function KitchenBoard({ initial }: { initial: KitchenTicket[] }) {
   async function move(ticket: KitchenTicket, status: Status) {
     setTickets((prev) =>
       status === "SERVED"
-        ? prev.filter((t) => t.id !== ticket.id)
-        : prev.map((t) => (t.id === ticket.id ? { ...t, kitchenStatus: status } : t)),
+        ? prev.filter((x) => x.id !== ticket.id)
+        : prev.map((x) => (x.id === ticket.id ? { ...x, kitchenStatus: status } : x)),
     );
     const res = await api(`/api/orders/${ticket.id}/kitchen`, { method: "PATCH", body: { status } });
     if (!res.ok) {
@@ -62,40 +64,40 @@ export function KitchenBoard({ initial }: { initial: KitchenTicket[] }) {
     <div>
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-[26px] font-semibold tracking-[-0.02em]">Kitchen display</h1>
+          <h1 className="text-[26px] font-semibold tracking-[-0.02em]">{t("Kitchen display")}</h1>
           <p className="mt-1 flex items-center gap-1.5 text-sm text-muted">
             <span className={cn("size-2 rounded-full", stale ? "bg-bad" : "animate-pulse bg-good")} />
-            {stale ? "Connection lost. Retrying…" : `Live · refreshes every ${POLL_MS / 1000}s`}
+            {stale ? t("Connection lost. Retrying…") : t("Live · refreshes every {n}s", { n: POLL_MS / 1000 })}
           </p>
         </div>
         <Button variant="secondary" icon={RefreshCw} onClick={load}>
-          Refresh
+          {t("Refresh")}
         </Button>
       </div>
 
       <div className="grid gap-4 lg:grid-cols-3">
         {COLUMNS.map((col) => {
-          const list = tickets.filter((t) => t.kitchenStatus === col.id);
+          const list = tickets.filter((x) => x.kitchenStatus === col.id);
           return (
             <section key={col.id} className="flex min-h-[60vh] flex-col rounded-card bg-sunken/70 p-3">
               <header className="mb-3 flex items-center justify-between px-1">
-                <h2 className="text-[13px] font-semibold uppercase tracking-[0.08em] text-ink-2">{col.label}</h2>
+                <h2 className="text-[13px] font-semibold uppercase tracking-[0.08em] text-ink-2">{t(col.label)}</h2>
                 <span className="num rounded-full bg-surface px-2 text-[12px] font-semibold">{list.length}</span>
               </header>
               <div className="space-y-3">
                 {list.length === 0 ? (
                   <p className="flex flex-col items-center gap-2 py-10 text-[13px] text-faint">
                     <ChefHat className="size-5" aria-hidden />
-                    Nothing here
+                    {t("Nothing here")}
                   </p>
                 ) : (
-                  list.map((t) => {
-                    const mins = Math.max(Math.floor((now - new Date(t.createdAt).getTime()) / 60000), 0);
+                  list.map((ticket) => {
+                    const mins = Math.max(Math.floor((now - new Date(ticket.createdAt).getTime()) / 60000), 0);
                     const late = mins >= 20;
                     const slow = mins >= 10;
                     return (
                       <article
-                        key={t.id}
+                        key={ticket.id}
                         className={cn(
                           "rounded-xl border-l-4 bg-surface p-3.5 shadow-card",
                           late ? "border-l-bad" : slow ? "border-l-warn" : "border-l-good",
@@ -103,10 +105,10 @@ export function KitchenBoard({ initial }: { initial: KitchenTicket[] }) {
                       >
                         <div className="flex items-start justify-between">
                           <div>
-                            <p className="num text-[18px] font-semibold">#{t.orderNumber}</p>
+                            <p className="num text-[18px] font-semibold">#{ticket.orderNumber}</p>
                             <p className="text-[12.5px] text-muted">
-                              {enumLabel(t.orderType)}
-                              {t.tableNumber ? ` · Table ${t.tableNumber}` : ""}
+                              {t(enumLabel(ticket.orderType))}
+                              {ticket.tableNumber ? ` · ${t("Table {n}", { n: ticket.tableNumber })}` : ""}
                             </p>
                           </div>
                           <span
@@ -116,11 +118,11 @@ export function KitchenBoard({ initial }: { initial: KitchenTicket[] }) {
                             )}
                           >
                             {late ? <Flame className="size-3" aria-hidden /> : <Clock className="size-3" aria-hidden />}
-                            {mins}m
+                            {t("{n}m", { n: mins })}
                           </span>
                         </div>
                         <ul className="mt-3 space-y-1.5 border-t border-line pt-2.5">
-                          {t.items.map((i) => (
+                          {ticket.items.map((i) => (
                             <li key={i.id} className="text-[14px]">
                               <span className="num mr-1.5 font-semibold">{i.quantity}×</span>
                               {i.name}
@@ -130,21 +132,21 @@ export function KitchenBoard({ initial }: { initial: KitchenTicket[] }) {
                             </li>
                           ))}
                         </ul>
-                        {t.note ? (
-                          <p className="mt-2 rounded-md bg-ember-50 px-2 py-1 text-[12.5px] text-ember-700">{t.note}</p>
+                        {ticket.note ? (
+                          <p className="mt-2 rounded-md bg-ember-50 px-2 py-1 text-[12.5px] text-ember-700">{ticket.note}</p>
                         ) : null}
                         <div className="mt-3 flex gap-1.5">
                           {col.prev ? (
-                            <Button size="sm" variant="ghost" icon={ArrowLeft} onClick={() => move(t, col.prev!)} aria-label="Move back" />
+                            <Button size="sm" variant="ghost" icon={ArrowLeft} onClick={() => move(ticket, col.prev!)} aria-label={t("Move back")} />
                           ) : null}
                           <Button
                             size="sm"
                             variant={col.id === "READY" ? "accent" : "primary"}
                             className="flex-1"
                             icon={col.id === "READY" ? Check : undefined}
-                            onClick={() => move(t, col.next)}
+                            onClick={() => move(ticket, col.next)}
                           >
-                            {col.nextLabel}
+                            {t(col.nextLabel)}
                           </Button>
                         </div>
                       </article>

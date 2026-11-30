@@ -26,6 +26,7 @@ import {
 import { api } from "@/lib/client-api";
 import { cn } from "@/lib/format";
 import { formatAmount } from "@/lib/units";
+import { useT } from "@/components/i18n-provider";
 
 type Recipe = { inventoryItemId: string; name: string; unit: string; onHand: number; quantityUsed: number };
 type MenuItem = { id: string; name: string; category: string; recipes: Recipe[] };
@@ -55,6 +56,7 @@ export function ManualUsageClient({
   const router = useRouter();
   const toast = useToast();
   const { fmt, can } = useApp();
+  const t = useT();
   const [menuItemId, setMenuItemId] = useState(menuItems[0]?.id ?? "");
   const [quantity, setQuantity] = useState("");
   const [note, setNote] = useState("");
@@ -90,7 +92,7 @@ export function ManualUsageClient({
     const res = await api("/api/usage", { body: { menuItemId, quantity: n, note: note || undefined } });
     setBusy(false);
     if (!res.ok) return toast.error(res.error);
-    toast.success(`Recorded ${n} × ${selected.name}. Stock updated.`);
+    toast.success(t("Recorded {n} × {name}. Stock updated.", { n, name: selected.name }));
     setQuantity("");
     setNote("");
     router.refresh();
@@ -99,23 +101,23 @@ export function ManualUsageClient({
   return (
     <div>
       <PageHeader
-        title="Manual usage"
-        description="Enter how many of a menu item were made or sold, and its recipe ingredients are taken out of stock."
-        actions={can("reports:full") ? <ButtonLink href="/reports/stock">Stock report</ButtonLink> : null}
+        title={t("Manual usage")}
+        description={t("Enter how many of a menu item were made or sold, and its recipe ingredients are taken out of stock.")}
+        actions={can("reports:full") ? <ButtonLink href="/reports/stock">{t("Stock report")}</ButtonLink> : null}
       />
 
       <div className="mb-4 flex items-start gap-2.5 rounded-xl border border-line bg-surface px-4 py-3 text-[13px] text-ink-2">
-        <Info className="mt-0.5 size-4 shrink-0 text-[#1b5fae]" aria-hidden />
+        <Info className="mt-0.5 size-4 shrink-0 text-info" aria-hidden />
         {mode === "POS" ? (
           <p>
-            <span className="font-medium text-ink">POS sales already deduct stock automatically.</span> Use this page
-            only for items that did not go through the POS, such as staff meals or catering. Otherwise they are counted
-            twice. {can("settings") ? "You can switch to manual counting in Settings → Stock." : null}
+            <span className="font-medium text-ink">{t("POS sales already deduct stock automatically.")}</span>{" "}
+            {t("Use this page only for items that did not go through the POS, such as staff meals or catering. Otherwise they are counted twice.")}{" "}
+            {can("settings") ? t("You can switch to manual counting in Settings → Stock.") : null}
           </p>
         ) : (
           <p>
-            <span className="font-medium text-ink">POS sales do not deduct stock</span> (manual counting is on in
-            Settings). Record everything made here so stock levels and the stock report stay correct.
+            <span className="font-medium text-ink">{t("POS sales do not deduct stock")}</span>{" "}
+            {t("(manual counting is on in Settings). Record everything made here so stock levels and the stock report stay correct.")}
           </p>
         )}
       </div>
@@ -123,16 +125,16 @@ export function ManualUsageClient({
       {menuItems.length === 0 ? (
         <EmptyState
           icon={CookingPot}
-          title="No menu items have a recipe yet"
-          description="Open a menu item and add its ingredients, e.g. Polao → Meat 250 g. Then you can record usage here."
-          action={can("menu:edit") ? <ButtonLink href="/menu">Go to menu</ButtonLink> : undefined}
+          title={t("No menu items have a recipe yet")}
+          description={t("Open a menu item and add its ingredients, e.g. Polao → Meat 250 g. Then you can record usage here.")}
+          action={can("menu:edit") ? <ButtonLink href="/menu">{t("Go to menu")}</ButtonLink> : undefined}
         />
       ) : (
         <div className="grid gap-4 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)]">
           <Card>
-            <CardHeader title="Record usage" />
+            <CardHeader title={t("Record usage")} />
             <form onSubmit={submit} className="space-y-3">
-              <Field label="Menu item" htmlFor="mu-item">
+              <Field label={t("Menu item")} htmlFor="mu-item">
                 <Select id="mu-item" value={menuItemId} onChange={(e) => setMenuItemId(e.target.value)} required>
                   {categories.map(([cat, items]) => (
                     <optgroup key={cat} label={cat}>
@@ -145,7 +147,7 @@ export function ManualUsageClient({
                   ))}
                 </Select>
               </Field>
-              <Field label="Quantity" htmlFor="mu-qty" hint="Plates, pieces, glasses: however this item is served.">
+              <Field label={t("Quantity")} htmlFor="mu-qty" hint={t("Plates, pieces, glasses: however this item is served.")}>
                 <Input
                   id="mu-qty"
                   type="number"
@@ -154,22 +156,22 @@ export function ManualUsageClient({
                   step="1"
                   value={quantity}
                   onChange={(e) => setQuantity(e.target.value)}
-                  placeholder="e.g. 5"
+                  placeholder={t("e.g. 5")}
                   required
                   autoFocus
                   className="num text-lg"
                 />
               </Field>
-              <Field label="Note (optional)" htmlFor="mu-note">
-                <Input id="mu-note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} placeholder="e.g. Lunch batch, staff meal" />
+              <Field label={t("Note (optional)")} htmlFor="mu-note">
+                <Input id="mu-note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} placeholder={t("e.g. Lunch batch, staff meal")} />
               </Field>
               {blocked ? (
                 <p className="rounded-lg bg-bad-bg px-3 py-2 text-[13px] text-bad">
-                  Not enough {short.map((s) => s.name).join(", ")} in stock. Receive a delivery or adjust stock first.
+                  {t("Not enough {items} in stock. Receive a delivery or adjust stock first.", { items: short.map((s) => s.name).join(", ") })}
                 </p>
               ) : null}
               <Button type="submit" className="w-full" disabled={busy || !validQty || blocked}>
-                {busy ? "Saving…" : validQty && selected ? `Deduct stock for ${n} × ${selected.name}` : "Deduct stock"}
+                {busy ? t("Saving…") : validQty && selected ? t("Deduct stock for {n} × {name}", { n, name: selected.name }) : t("Deduct stock")}
               </Button>
             </form>
           </Card>
@@ -177,19 +179,19 @@ export function ManualUsageClient({
           <Card padded={false}>
             <div className="p-5 pb-3">
               <CardHeader
-                title="Ingredients used"
-                description={selected ? `Recipe for one ${selected.name}, multiplied by the quantity entered.` : undefined}
+                title={t("Ingredients used")}
+                description={selected ? t("Recipe for one {name}, multiplied by the quantity entered.", { name: selected.name }) : undefined}
               />
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead>
                   <tr className={theadRow}>
-                    <th className={th}>Ingredient</th>
-                    <th className={`${th} text-right`}>Per item</th>
-                    <th className={`${th} text-right`}>Used</th>
-                    <th className={`${th} text-right`}>In stock</th>
-                    <th className={`${th} text-right`}>Left after</th>
+                    <th className={th}>{t("Ingredient")}</th>
+                    <th className={`${th} text-right`}>{t("Per item")}</th>
+                    <th className={`${th} text-right`}>{t("Used")}</th>
+                    <th className={`${th} text-right`}>{t("In stock")}</th>
+                    <th className={`${th} text-right`}>{t("Left after")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -213,18 +215,18 @@ export function ManualUsageClient({
         </div>
       )}
 
-      <h2 className="mb-3 mt-6 text-[15px] font-semibold tracking-tight">Recent entries</h2>
+      <h2 className="mb-3 mt-6 text-[15px] font-semibold tracking-tight">{t("Recent entries")}</h2>
       {logs.length === 0 ? (
-        <p className="rounded-card border border-dashed border-line-strong py-8 text-center text-sm text-muted">Nothing recorded yet.</p>
+        <p className="rounded-card border border-dashed border-line-strong py-8 text-center text-sm text-muted">{t("Nothing recorded yet.")}</p>
       ) : (
         <TableWrap>
           <thead>
             <tr className={theadRow}>
-              <th className={th}>When</th>
-              <th className={th}>Item</th>
-              <th className={`${th} text-right`}>Quantity</th>
-              <th className={th}>Note</th>
-              <th className={th}>By</th>
+              <th className={th}>{t("When")}</th>
+              <th className={th}>{t("Item")}</th>
+              <th className={`${th} text-right`}>{t("Quantity")}</th>
+              <th className={th}>{t("Note")}</th>
+              <th className={th}>{t("By")}</th>
               <th className={th} />
             </tr>
           </thead>
@@ -238,10 +240,10 @@ export function ManualUsageClient({
                 <td className={`${td} text-muted`}>{l.user}</td>
                 <td className={`${td} text-right`}>
                   {l.reversed ? (
-                    <Badge>Undone</Badge>
+                    <Badge>{t("Undone")}</Badge>
                   ) : canUndo ? (
                     <Button size="sm" variant="ghost" icon={Undo2} onClick={() => setUndoing(l)}>
-                      Undo
+                      {t("Undo")}
                     </Button>
                   ) : null}
                 </td>
@@ -254,15 +256,15 @@ export function ManualUsageClient({
       <ConfirmDialog
         open={!!undoing}
         onClose={() => setUndoing(null)}
-        title={`Undo ${undoing?.quantity} × ${undoing?.name}?`}
-        description="The ingredients go back into stock. The entry stays in the list, marked as undone."
-        confirmLabel="Undo"
+        title={t("Undo {n} × {name}?", { n: undoing?.quantity ?? 0, name: undoing?.name ?? "" })}
+        description={t("The ingredients go back into stock. The entry stays in the list, marked as undone.")}
+        confirmLabel={t("Undo")}
         danger
         onConfirm={async () => {
           if (!undoing) return;
           const res = await api(`/api/usage/${undoing.id}`, { method: "DELETE" });
           if (!res.ok) return toast.error(res.error);
-          toast.success("Entry undone. Ingredients returned to stock.");
+          toast.success(t("Entry undone. Ingredients returned to stock."));
           setUndoing(null);
           router.refresh();
         }}

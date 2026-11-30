@@ -5,6 +5,7 @@ import { parseBody, route } from "@/lib/api";
 import { audit } from "@/lib/audit";
 import { isValidTimeZone } from "@/lib/dates";
 import { getSettings } from "@/lib/settings";
+import { isLang } from "@/lib/i18n";
 
 const validCurrency = (c: string) => {
   try {
@@ -42,6 +43,7 @@ const schema = z.object({
   receiptFooter: optionalText(300),
   allowNegativeStock: z.boolean().optional(),
   stockDeductionMode: z.nativeEnum(StockDeductionMode).optional(),
+  language: z.string().refine(isLang, "Unsupported language").optional(),
 });
 
 export const GET = route("settings", async () => getSettings());

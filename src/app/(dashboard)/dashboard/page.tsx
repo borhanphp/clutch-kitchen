@@ -18,13 +18,15 @@ import { makeFormatter, enumLabel } from "@/lib/format";
 import { can } from "@/lib/permissions";
 import { Badge, ButtonLink, Card, CardHeader, PageHeader, Stat } from "@/components/ui";
 import { SalesChart } from "@/components/sales-chart";
+import { getT, titled } from "@/lib/i18n-server";
 
-export const metadata = { title: "Dashboard" };
+export const generateMetadata = titled("Dashboard");
 
 export default async function DashboardPage() {
   const session = await requireSession();
   const settings = await getSettings();
   const fmt = makeFormatter(settings);
+  const t = await getT();
   const full = can(session.user.role, "reports:full");
 
   const range = resolveRange("today", null, null, settings.timezone);
@@ -56,12 +58,12 @@ export default async function DashboardPage() {
     <div>
       <PageHeader
         eyebrow={fmt.date(new Date())}
-        title={`Good to see you, ${firstName}`}
-        description="Here's how today's service is going."
+        title={t("Good to see you, {name}", { name: firstName })}
+        description={t("Here's how today's service is going.")}
         actions={
           can(session.user.role, "pos") ? (
             <ButtonLink href="/pos" variant="accent" icon={ShoppingBag}>
-              New sale
+              {t("New sale")}
             </ButtonLink>
           ) : null
         }
@@ -70,33 +72,33 @@ export default async function DashboardPage() {
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Stat
           emphasis
-          label="Net sales today"
+          label={t("Net sales today")}
           value={fmt.money(s.netSales)}
           icon={CircleDollarSign}
-          sub={`Excludes ${fmt.money(s.tax)} tax and ${fmt.money(s.tips)} tips`}
+          sub={t("Excludes {tax} tax and {tips} tips", { tax: fmt.money(s.tax), tips: fmt.money(s.tips) })}
         />
-        <Stat label="Orders" value={String(s.orderCount)} icon={Receipt} sub={`Average ticket ${fmt.money(s.avgTicket)}`} />
+        <Stat label={t("Orders")} value={String(s.orderCount)} icon={Receipt} sub={t("Average ticket {amount}", { amount: fmt.money(s.avgTicket) })} />
         {report.profit ? (
           <Stat
-            label="Gross profit"
+            label={t("Gross profit")}
             value={fmt.money(report.profit.grossProfit)}
             icon={TrendingUp}
-            sub={`${fmt.percent(report.profit.grossMargin)} margin after COGS`}
+            sub={t("{pct} margin after COGS", { pct: fmt.percent(report.profit.grossMargin) })}
           />
         ) : (
-          <Stat label="Discounts given" value={fmt.money(s.discounts)} icon={TrendingUp} />
+          <Stat label={t("Discounts given")} value={fmt.money(s.discounts)} icon={TrendingUp} />
         )}
         <Stat
-          label="In the kitchen"
+          label={t("In the kitchen")}
           value={String(kitchenQueue)}
           icon={ChefHat}
           sub={
             report.voids.count ? (
               <span className="inline-flex items-center gap-1">
-                <Ban className="size-3" aria-hidden /> {report.voids.count} voided today
+                <Ban className="size-3" aria-hidden /> {t("{n} voided today", { n: report.voids.count })}
               </span>
             ) : (
-              "Tickets new or preparing"
+              t("Tickets new or preparing")
             )
           }
         />
@@ -105,12 +107,12 @@ export default async function DashboardPage() {
       <div className="mt-4 grid gap-4 xl:grid-cols-[1.6fr_1fr]">
         <Card>
           <CardHeader
-            title="Sales by hour"
-            description={`Net sales today, ${settings.timezone}`}
+            title={t("Sales by hour")}
+            description={t("Net sales today, {tz}", { tz: settings.timezone })}
             action={
               can(session.user.role, "reports:today") ? (
                 <Link href="/reports" className="text-[13px] font-medium text-ember-600 hover:underline">
-                  Reports
+                  {t("Reports")}
                 </Link>
               ) : null
             }
@@ -120,17 +122,17 @@ export default async function DashboardPage() {
 
         <Card>
           <CardHeader
-            title="Low stock"
-            description={lowStock.length ? `${lowStock.length} item(s) at or below reorder level` : undefined}
+            title={t("Low stock")}
+            description={lowStock.length ? t("{n} item(s) at or below reorder level", { n: lowStock.length }) : undefined}
             action={
               <Link href="/inventory?filter=low" className="text-[13px] font-medium text-ember-600 hover:underline">
-                Inventory
+                {t("Inventory")}
               </Link>
             }
           />
           {lowStock.length === 0 ? (
             <p className="rounded-lg bg-good-bg px-3 py-2.5 text-sm text-good">
-              Everything is above its reorder level.
+              {t("Everything is above its reorder level.")}
             </p>
           ) : (
             <ul className="divide-y divide-line">
@@ -146,7 +148,7 @@ export default async function DashboardPage() {
                       <span className="num text-[13px] text-muted">
                         {fmt.number(Number(item.quantity), 2)} / {fmt.number(Number(item.reorderLevel), 2)} {item.unit}
                       </span>
-                      <Badge tone={out ? "bad" : "warn"}>{out ? "Out" : "Low"}</Badge>
+                      <Badge tone={out ? "bad" : "warn"}>{out ? t("Out") : t("Low")}</Badge>
                     </span>
                   </li>
                 );
@@ -158,15 +160,15 @@ export default async function DashboardPage() {
 
       <Card className="mt-4" padded={false}>
         <div className="flex items-center justify-between px-5 pt-5">
-          <h2 className="text-[15px] font-semibold tracking-tight">Recent orders</h2>
+          <h2 className="text-[15px] font-semibold tracking-tight">{t("Recent orders")}</h2>
           {can(session.user.role, "orders:view") ? (
             <Link href="/orders" className="inline-flex items-center gap-1 text-[13px] font-medium text-ember-600 hover:underline">
-              All orders <ArrowRight className="size-3.5" aria-hidden />
+              {t("All orders")} <ArrowRight className="size-3.5" aria-hidden />
             </Link>
           ) : null}
         </div>
         {recentOrders.length === 0 ? (
-          <p className="px-5 pb-5 pt-3 text-sm text-muted">No orders yet. Your first sale will appear here.</p>
+          <p className="px-5 pb-5 pt-3 text-sm text-muted">{t("No orders yet. Your first sale will appear here.")}</p>
         ) : (
           <ul className="mt-2 divide-y divide-line">
             {recentOrders.map((o) => (
@@ -175,12 +177,12 @@ export default async function DashboardPage() {
                   <div className="flex items-center gap-3">
                     <span className="num w-14 font-medium">#{o.orderNumber}</span>
                     <span className="text-muted">
-                      {fmt.time(o.createdAt)} · {o.createdBy.name} · {enumLabel(o.orderType)}
-                      {o.tableNumber ? ` · Table ${o.tableNumber}` : ""}
+                      {fmt.time(o.createdAt)} · {o.createdBy.name} · {t(enumLabel(o.orderType))}
+                      {o.tableNumber ? ` · ${t("Table {n}", { n: o.tableNumber })}` : ""}
                     </span>
                   </div>
                   <span className="flex items-center gap-2">
-                    {o.status === "VOIDED" ? <Badge tone="bad">Voided</Badge> : null}
+                    {o.status === "VOIDED" ? <Badge tone="bad">{t("Voided")}</Badge> : null}
                     <span className={`num font-medium ${o.status === "VOIDED" ? "text-faint line-through" : ""}`}>
                       {fmt.money(Number(o.total))}
                     </span>

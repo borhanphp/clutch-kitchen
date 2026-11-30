@@ -179,7 +179,6 @@ export async function voidOrder(
         voidedAt: new Date(),
         voidedById: userId,
         voidReason: input.reason,
-        restocked: input.restock,
         kitchenStatus: "SERVED",
       },
     });
@@ -188,7 +187,8 @@ export async function voidOrder(
       throw new ApiError(exists ? 409 : 404, exists ? "Order is already voided" : "Order not found");
     }
 
-    const order = await tx.order.findUniqueOrThrow({ where: { id: orderId } });
+    let order = await tx.order.findUniqueOrThrow({ where: { id: orderId } });
+    let restocked = false;
 
     if (input.restock) {
       const sales = await tx.stockMovement.findMany({ where: { orderId, type: "SALE" } });
@@ -199,7 +199,10 @@ export async function voidOrder(
           data: { quantity: { increment: qty } },
         });
       }
+      // Nothing was deducted for this sale (manual counting, or no recipes), so nothing comes back.
       if (sales.length) {
+        restocked = true;
+        order = await tx.order.update({ where: { id: orderId }, data: { restocked } });
         await tx.stockMovement.createMany({
           data: sales.map((m) => ({
             inventoryItemId: m.inventoryItemId,
@@ -220,7 +223,7 @@ export async function voidOrder(
         action: "order.void",
         entity: "Order",
         entityId: orderId,
-        summary: `Voided order #${order.orderNumber} (${Number(order.total).toFixed(2)}): ${input.reason}${input.restock ? " · restocked" : ""}`,
+        summary: `Voided order #${order.orderNumber} (${Number(order.total).toFixed(2)}): ${input.reason}${restocked ? " · restocked" : ""}`,
       },
       tx,
     );

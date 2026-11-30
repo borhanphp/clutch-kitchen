@@ -2,8 +2,9 @@ import { requireCapability } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { can } from "@/lib/permissions";
 import { InventoryClient } from "./inventory-client";
+import { titled } from "@/lib/i18n-server";
 
-export const metadata = { title: "Inventory" };
+export const generateMetadata = titled("Inventory");
 
 export default async function InventoryPage({
   searchParams,

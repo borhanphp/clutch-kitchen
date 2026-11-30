@@ -1,8 +1,9 @@
 import { requireCapability } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { SuppliersClient } from "./suppliers-client";
+import { titled } from "@/lib/i18n-server";
 
-export const metadata = { title: "Suppliers" };
+export const generateMetadata = titled("Suppliers");
 
 export default async function SuppliersPage() {
   await requireCapability("suppliers");

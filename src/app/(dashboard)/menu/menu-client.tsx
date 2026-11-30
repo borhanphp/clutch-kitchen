@@ -21,6 +21,7 @@ import { Badge, Button, Card, EmptyState, Field, Input, PageHeader, Select, Text
 import { api } from "@/lib/client-api";
 import { cn } from "@/lib/format";
 import { fromStockUnits, preferredUnit, toStockUnits, unitOptions } from "@/lib/units";
+import { useT } from "@/components/i18n-provider";
 
 type Recipe = { inventoryItemId: string; quantityUsed: number };
 type Item = {
@@ -50,6 +51,7 @@ export function MenuClient({
   const router = useRouter();
   const toast = useToast();
   const { fmt } = useApp();
+  const t = useT();
   const [showArchived, setShowArchived] = useState(false);
   const [editingItem, setEditingItem] = useState<Item | "new" | null>(null);
   const [editingCat, setEditingCat] = useState<Category | "new" | null>(null);
@@ -67,7 +69,7 @@ export function MenuClient({
       toast.error(res.error);
       return false;
     }
-    toast.success(res.data?.archived ? `${success} (archived because it has sales history)` : success);
+    toast.success(res.data?.archived ? `${success} ${t("(archived because it has sales history)")}` : success);
     router.refresh();
     return true;
   }
@@ -78,21 +80,21 @@ export function MenuClient({
   return (
     <div>
       <PageHeader
-        title="Menu"
-        description={`${totalItems} items across ${categories.length} categories`}
+        title={t("Menu")}
+        description={t("{items} items across {cats} categories", { items: totalItems, cats: categories.length })}
         actions={
           canEdit ? (
             <>
               {archivedCount ? (
                 <Button variant="ghost" icon={showArchived ? EyeOff : Eye} onClick={() => setShowArchived((v) => !v)}>
-                  {showArchived ? "Hide" : "Show"} archived ({archivedCount})
+                  {showArchived ? t("Hide archived ({n})", { n: archivedCount }) : t("Show archived ({n})", { n: archivedCount })}
                 </Button>
               ) : null}
               <Button variant="secondary" icon={FolderPlus} onClick={() => setEditingCat("new")}>
-                Category
+                {t("Category")}
               </Button>
               <Button icon={Plus} onClick={() => setEditingItem("new")} disabled={!categories.length}>
-                Menu item
+                {t("Menu item")}
               </Button>
             </>
           ) : null
@@ -102,9 +104,9 @@ export function MenuClient({
       {categories.length === 0 ? (
         <EmptyState
           icon={UtensilsCrossed}
-          title="No menu yet"
-          description="Create a category, then add items with prices and recipes."
-          action={canEdit ? <Button onClick={() => setEditingCat("new")}>Create category</Button> : null}
+          title={t("No menu yet")}
+          description={t("Create a category, then add items with prices and recipes.")}
+          action={canEdit ? <Button onClick={() => setEditingCat("new")}>{t("Create category")}</Button> : null}
         />
       ) : (
         <div className="space-y-4">
@@ -119,19 +121,19 @@ export function MenuClient({
                   </h2>
                   {canEdit ? (
                     <div className="flex gap-1">
-                      <Button size="sm" variant="ghost" icon={Pencil} onClick={() => setEditingCat(cat)} aria-label={`Edit ${cat.name}`} />
+                      <Button size="sm" variant="ghost" icon={Pencil} onClick={() => setEditingCat(cat)} aria-label={t("Edit {name}", { name: cat.name })} />
                       <Button
                         size="sm"
                         variant="ghost"
                         icon={Trash2}
-                        aria-label={`Delete ${cat.name}`}
+                        aria-label={t("Delete {name}", { name: cat.name })}
                         onClick={() =>
                           setConfirm({
-                            title: `Delete ${cat.name}?`,
-                            body: "Only empty categories can be deleted.",
-                            label: "Delete category",
+                            title: t("Delete {name}?", { name: cat.name }),
+                            body: t("Only empty categories can be deleted."),
+                            label: t("Delete category"),
                             run: async () => {
-                              if (await mutate(`/api/menu/categories/${cat.id}`, "DELETE", undefined, "Category deleted")) setConfirm(null);
+                              if (await mutate(`/api/menu/categories/${cat.id}`, "DELETE", undefined, t("Category deleted"))) setConfirm(null);
                             },
                           })
                         }
@@ -140,7 +142,7 @@ export function MenuClient({
                   ) : null}
                 </div>
                 {items.length === 0 ? (
-                  <p className="px-5 py-4 text-sm text-muted">No items in this category.</p>
+                  <p className="px-5 py-4 text-sm text-muted">{t("No items in this category.")}</p>
                 ) : (
                   <ul className="divide-y divide-line">
                     {items.map((item) => {
@@ -152,12 +154,12 @@ export function MenuClient({
                             <div className="flex flex-wrap items-center gap-2">
                               <p className="font-medium">{item.name}</p>
                               {item.archived ? (
-                                <Badge>Archived</Badge>
+                                <Badge>{t("Archived")}</Badge>
                               ) : item.active ? null : (
-                                <Badge tone="warn">Off menu</Badge>
+                                <Badge tone="warn">{t("Off menu")}</Badge>
                               )}
                               {canEdit && item.recipes.length ? (
-                                <Badge tone="info">{item.recipes.length} ingredients</Badge>
+                                <Badge tone="info">{t("{n} ingredients", { n: item.recipes.length })}</Badge>
                               ) : null}
                             </div>
                             {item.description ? <p className="truncate text-[13px] text-muted">{item.description}</p> : null}
@@ -165,9 +167,9 @@ export function MenuClient({
                           <div className="flex items-center gap-5">
                             {canEdit ? (
                               <div className="text-right text-[12.5px]">
-                                <p className="text-faint">Cost {cost != null ? fmt.money(cost) : "—"}</p>
+                                <p className="text-faint">{t("Cost {amount}", { amount: cost != null ? fmt.money(cost) : "—" })}</p>
                                 {margin != null ? (
-                                  <p className={cn("num", margin < 0.6 ? "text-warn" : "text-good")}>{fmt.percent(margin)} margin</p>
+                                  <p className={cn("num", margin < 0.6 ? "text-warn" : "text-good")}>{t("{pct} margin", { pct: fmt.percent(margin) })}</p>
                                 ) : null}
                               </div>
                             ) : null}
@@ -175,29 +177,29 @@ export function MenuClient({
                             {canEdit ? (
                               <div className="flex gap-1">
                                 {item.archived ? (
-                                  <Button size="sm" variant="secondary" icon={ArchiveRestore} onClick={() => mutate(`/api/menu/items/${item.id}`, "PATCH", { archived: false }, `${item.name} restored`)}>
-                                    Restore
+                                  <Button size="sm" variant="secondary" icon={ArchiveRestore} onClick={() => mutate(`/api/menu/items/${item.id}`, "PATCH", { archived: false }, t("{name} restored", { name: item.name }))}>
+                                    {t("Restore")}
                                   </Button>
                                 ) : (
                                   <>
-                                    <Button size="sm" variant="secondary" onClick={() => mutate(`/api/menu/items/${item.id}`, "PATCH", { active: !item.active }, item.active ? `${item.name} taken off the menu` : `${item.name} is back on the menu`)}>
-                                      {item.active ? "Disable" : "Enable"}
+                                    <Button size="sm" variant="secondary" onClick={() => mutate(`/api/menu/items/${item.id}`, "PATCH", { active: !item.active }, item.active ? t("{name} taken off the menu", { name: item.name }) : t("{name} is back on the menu", { name: item.name }))}>
+                                      {item.active ? t("Disable") : t("Enable")}
                                     </Button>
-                                    <Button size="sm" variant="ghost" icon={Pencil} onClick={() => setEditingItem(item)} aria-label={`Edit ${item.name}`} />
+                                    <Button size="sm" variant="ghost" icon={Pencil} onClick={() => setEditingItem(item)} aria-label={t("Edit {name}", { name: item.name })} />
                                     <Button
                                       size="sm"
                                       variant="ghost"
                                       icon={item.sold ? Archive : Trash2}
-                                      aria-label={`${item.sold ? "Archive" : "Delete"} ${item.name}`}
+                                      aria-label={item.sold ? t("Archive {name}", { name: item.name }) : t("Delete {name}", { name: item.name })}
                                       onClick={() =>
                                         setConfirm({
-                                          title: `${item.sold ? "Archive" : "Delete"} ${item.name}?`,
+                                          title: item.sold ? t("Archive {name}?", { name: item.name }) : t("Delete {name}?", { name: item.name }),
                                           body: item.sold
-                                            ? "This item has been sold, so it will be archived and kept for order history. You can restore it later."
-                                            : "This permanently removes the item and its recipe.",
-                                          label: item.sold ? "Archive" : "Delete",
+                                            ? t("This item has been sold, so it will be archived and kept for order history. You can restore it later.")
+                                            : t("This permanently removes the item and its recipe."),
+                                          label: item.sold ? t("Archive") : t("Delete"),
                                           run: async () => {
-                                            if (await mutate(`/api/menu/items/${item.id}`, "DELETE", undefined, `${item.name} removed`)) setConfirm(null);
+                                            if (await mutate(`/api/menu/items/${item.id}`, "DELETE", undefined, t("{name} removed", { name: item.name }))) setConfirm(null);
                                           },
                                         })
                                       }
@@ -255,6 +257,7 @@ export function MenuClient({
 
 function CategoryEditor({ category, onClose, onSaved }: { category: Category | null; onClose: () => void; onSaved: () => void }) {
   const toast = useToast();
+  const t = useT();
   const [name, setName] = useState(category?.name ?? "");
   const [sortOrder, setSortOrder] = useState(category ? String(category.sortOrder) : "");
   const [busy, setBusy] = useState(false);
@@ -268,25 +271,25 @@ function CategoryEditor({ category, onClose, onSaved }: { category: Category | n
       : await api("/api/menu/categories", { body });
     setBusy(false);
     if (!res.ok) return toast.error(res.error);
-    toast.success(category ? "Category updated" : "Category created");
+    toast.success(category ? t("Category updated") : t("Category created"));
     onSaved();
   }
 
   return (
-    <Modal open onClose={onClose} title={category ? "Edit category" : "New category"} size="sm">
+    <Modal open onClose={onClose} title={category ? t("Edit category") : t("New category")} size="sm">
       <form onSubmit={save} className="space-y-3">
-        <Field label="Name">
-          <Input value={name} onChange={(e) => setName(e.target.value)} required maxLength={60} placeholder="e.g. Desserts" />
+        <Field label={t("Name")}>
+          <Input value={name} onChange={(e) => setName(e.target.value)} required maxLength={60} placeholder={t("e.g. Desserts")} />
         </Field>
-        <Field label="Display order" hint="Lower numbers appear first on the menu and POS.">
+        <Field label={t("Display order")} hint={t("Lower numbers appear first on the menu and POS.")}>
           <Input type="number" step="1" value={sortOrder} onChange={(e) => setSortOrder(e.target.value)} />
         </Field>
         <div className="flex justify-end gap-2 pt-2">
           <Button type="button" variant="secondary" onClick={onClose}>
-            Cancel
+            {t("Cancel")}
           </Button>
           <Button type="submit" disabled={busy || !name.trim()}>
-            {busy ? "Saving…" : "Save"}
+            {busy ? t("Saving…") : t("Save")}
           </Button>
         </div>
       </form>
@@ -309,6 +312,7 @@ function ItemEditor({
 }) {
   const toast = useToast();
   const { fmt } = useApp();
+  const t = useT();
   const [form, setForm] = useState({
     name: item?.name ?? "",
     description: item?.description ?? "",
@@ -352,18 +356,18 @@ function ItemEditor({
     const res = item ? await api(`/api/menu/items/${item.id}`, { method: "PATCH", body }) : await api("/api/menu/items", { body });
     setBusy(false);
     if (!res.ok) return toast.error(res.error);
-    toast.success(item ? `${form.name} updated` : `${form.name} added to the menu`);
+    toast.success(item ? t("{name} updated", { name: form.name }) : t("{name} added to the menu", { name: form.name }));
     onSaved();
   }
 
   return (
-    <Modal open onClose={onClose} title={item ? `Edit ${item.name}` : "New menu item"} size="lg">
+    <Modal open onClose={onClose} title={item ? t("Edit {name}", { name: item.name }) : t("New menu item")} size="lg">
       <form onSubmit={save}>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Name">
+          <Field label={t("Name")}>
             <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required maxLength={80} />
           </Field>
-          <Field label="Category">
+          <Field label={t("Category")}>
             <Select value={form.categoryId} onChange={(e) => setForm({ ...form, categoryId: e.target.value })} required>
               {categories.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -372,13 +376,13 @@ function ItemEditor({
               ))}
             </Select>
           </Field>
-          <Field label="Price">
+          <Field label={t("Price")}>
             <Input type="number" step="0.01" min="0.01" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} required />
           </Field>
-          <Field label="Fallback cost" hint="Used only when there is no recipe.">
+          <Field label={t("Fallback cost")} hint={t("Used only when there is no recipe.")}>
             <Input type="number" step="0.01" min="0" value={form.cost} onChange={(e) => setForm({ ...form, cost: e.target.value })} disabled={recipes.length > 0} />
           </Field>
-          <Field label="Description" className="sm:col-span-2">
+          <Field label={t("Description")} className="sm:col-span-2">
             <TextArea rows={2} maxLength={300} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
           </Field>
         </div>
@@ -386,8 +390,8 @@ function ItemEditor({
         <div className="mt-5">
           <div className="mb-2 flex items-center justify-between">
             <div>
-              <h3 className="text-[14px] font-semibold">Recipe</h3>
-              <p className="text-[12.5px] text-muted">Ingredients used for one of this item (one plate, one piece), e.g. 250 g of meat. Deducted from stock on each POS sale or manual usage entry.</p>
+              <h3 className="text-[14px] font-semibold">{t("Recipe")}</h3>
+              <p className="text-[12.5px] text-muted">{t("Ingredients used for one of this item (one plate, one piece), e.g. 250 g of meat. Deducted from stock on each POS sale or manual usage entry.")}</p>
             </div>
             <Button
               type="button"
@@ -400,12 +404,12 @@ function ItemEditor({
                 setRecipes([...recipes, { inventoryItemId: next?.id ?? "", quantityUsed: "", unit: next?.unit ?? "" }]);
               }}
             >
-              Ingredient
+              {t("Ingredient")}
             </Button>
           </div>
           {recipes.length === 0 ? (
             <p className="rounded-lg border border-dashed border-line-strong px-3 py-4 text-center text-[13px] text-muted">
-              No recipe. Food cost uses the fallback cost.
+              {t("No recipe. Food cost uses the fallback cost.")}
             </p>
           ) : (
             <div className="space-y-2">
@@ -417,7 +421,7 @@ function ItemEditor({
                   <div key={idx} className="grid grid-cols-[1fr_130px_80px_32px] items-center gap-2">
                     <Select
                       value={r.inventoryItemId}
-                      aria-label="Ingredient"
+                      aria-label={t("Ingredient")}
                       onChange={(e) =>
                         setRecipes(
                           recipes.map((x, i) =>
@@ -439,15 +443,15 @@ function ItemEditor({
                         type="number"
                         step="any"
                         min="0"
-                        placeholder="Qty"
-                        aria-label="Quantity used"
+                        placeholder={t("Qty")}
+                        aria-label={t("Quantity used")}
                         value={r.quantityUsed}
                         onChange={(e) => setRecipes(recipes.map((x, i) => (i === idx ? { ...x, quantityUsed: e.target.value } : x)))}
                         className={options.length > 1 ? "pr-14" : "pr-10"}
                       />
                       {options.length > 1 ? (
                         <select
-                          aria-label="Unit"
+                          aria-label={t("Unit")}
                           value={r.unit}
                           onChange={(e) => setRecipes(recipes.map((x, i) => (i === idx ? { ...x, unit: e.target.value } : x)))}
                           className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded bg-transparent text-[12px] text-muted outline-none"
@@ -463,7 +467,7 @@ function ItemEditor({
                       )}
                     </div>
                     <span className="num text-right text-[13px] text-muted">{fmt.money(lineCost)}</span>
-                    <button type="button" onClick={() => setRecipes(recipes.filter((_, i) => i !== idx))} className="grid place-items-center text-faint hover:text-bad" aria-label="Remove ingredient">
+                    <button type="button" onClick={() => setRecipes(recipes.filter((_, i) => i !== idx))} className="grid place-items-center text-faint hover:text-bad" aria-label={t("Remove ingredient")}>
                       <X className="size-4" />
                     </button>
                   </div>
@@ -475,25 +479,25 @@ function ItemEditor({
 
         <div className="mt-5 grid grid-cols-3 gap-3 rounded-xl bg-sunken p-3 text-center">
           <div>
-            <p className="text-[12px] text-muted">Food cost</p>
+            <p className="text-[12px] text-muted">{t("Food cost")}</p>
             <p className="num font-semibold">{fmt.money(cost)}</p>
           </div>
           <div>
-            <p className="text-[12px] text-muted">Profit / portion</p>
+            <p className="text-[12px] text-muted">{t("Profit / portion")}</p>
             <p className="num font-semibold">{fmt.money(price - cost)}</p>
           </div>
           <div>
-            <p className="text-[12px] text-muted">Margin</p>
+            <p className="text-[12px] text-muted">{t("Margin")}</p>
             <p className={cn("num font-semibold", margin < 0.6 ? "text-warn" : "text-good")}>{fmt.percent(margin)}</p>
           </div>
         </div>
 
         <div className="mt-5 flex justify-end gap-2">
           <Button type="button" variant="secondary" onClick={onClose}>
-            Cancel
+            {t("Cancel")}
           </Button>
           <Button type="submit" disabled={busy || recipeInvalid}>
-            {busy ? "Saving…" : item ? "Save changes" : "Add item"}
+            {busy ? t("Saving…") : item ? t("Save changes") : t("Add item")}
           </Button>
         </div>
       </form>

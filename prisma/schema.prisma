@@ -96,6 +96,7 @@ model Setting {
   receiptFooter      String?
   allowNegativeStock Boolean            @default(false)
   stockDeductionMode StockDeductionMode @default(POS)
+  language           String             @default("en")
   updatedAt          DateTime           @updatedAt
 }
 

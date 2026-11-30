@@ -7,6 +7,9 @@ import { Button, Card, CardHeader, Field, Input, Select, TextArea } from "@/comp
 import { api } from "@/lib/client-api";
 import { makeFormatter } from "@/lib/format";
 import type { AppSettings } from "@/lib/settings";
+import { LANGUAGES, type Lang } from "@/lib/i18n";
+import { useT } from "@/components/i18n-provider";
+import { ThemePicker } from "@/components/theme-picker";
 
 const CURRENCIES = ["USD", "EUR", "GBP", "BDT", "INR", "PKR", "AED", "SAR", "CAD", "AUD", "SGD", "MYR", "JPY"];
 const LOCALES = [
@@ -23,7 +26,9 @@ const LOCALES = [
 export function SettingsForm({ initial, timezones }: { initial: AppSettings; timezones: string[] }) {
   const router = useRouter();
   const toast = useToast();
+  const t = useT();
   const [form, setForm] = useState({
+    language: initial.language as Lang,
     restaurantName: initial.restaurantName,
     address: initial.address ?? "",
     phone: initial.phone ?? "",
@@ -42,17 +47,18 @@ export function SettingsForm({ initial, timezones }: { initial: AppSettings; tim
     const f = makeFormatter({ currency: form.currency, locale: form.locale, timezone: form.timezone });
     preview = `${f.money(1234.5)} · ${f.dateTime(new Date())}`;
   } catch {
-    preview = "Invalid combination";
+    preview = t("Invalid combination");
   }
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
     const tax = Number(form.taxPercent);
-    if (!(tax >= 0 && tax <= 100)) return toast.error("Tax rate must be between 0 and 100%");
+    if (!(tax >= 0 && tax <= 100)) return toast.error(t("Tax rate must be between 0 and 100%"));
     setBusy(true);
     const res = await api("/api/settings", {
       method: "PATCH",
       body: {
+        language: form.language,
         restaurantName: form.restaurantName,
         address: form.address,
         phone: form.phone,
@@ -67,34 +73,69 @@ export function SettingsForm({ initial, timezones }: { initial: AppSettings; tim
     });
     setBusy(false);
     if (!res.ok) return toast.error(res.error);
-    toast.success("Settings saved");
+    toast.success(t("Settings saved"));
     router.refresh();
   }
 
   return (
     <form onSubmit={save} className="space-y-4">
       <Card>
-        <CardHeader title="Restaurant" description="Shown in the sidebar and on receipts." />
+        <CardHeader title={t("Language & appearance")} />
+        <div className="grid gap-5 md:grid-cols-2">
+          <fieldset>
+            <legend className="mb-1.5 text-[13px] font-medium text-ink-2">{t("Language")}</legend>
+            <div className="grid grid-cols-2 gap-2">
+              {LANGUAGES.map((l) => (
+                <label
+                  key={l.id}
+                  className={`flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-3 text-[13px] font-medium ${form.language === l.id ? "border-ink bg-sunken/50" : "border-line"}`}
+                >
+                  <input
+                    type="radio"
+                    name="language"
+                    value={l.id}
+                    checked={form.language === l.id}
+                    onChange={() => setForm({ ...form, language: l.id })}
+                    className="size-4 accent-ink"
+                  />
+                  {l.label}
+                </label>
+              ))}
+            </div>
+            <p className="mt-1 text-xs text-muted">
+              {t("For every staff member. Applied when you save. For Bangla digits, also set Number & date format to Bengali (Bangladesh).")}
+            </p>
+          </fieldset>
+          <div>
+            <p className="mb-1.5 text-[13px] font-medium text-ink-2">{t("Theme")}</p>
+            <ThemePicker />
+            <p className="mt-1 text-xs text-muted">{t("Applies right away and is saved on this device only. Staff can change it from the sidebar or My account.")}</p>
+          </div>
+        </div>
+      </Card>
+
+      <Card>
+        <CardHeader title={t("Restaurant")} description={t("Shown in the sidebar and on receipts.")} />
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Name" className="sm:col-span-2">
+          <Field label={t("Name")} className="sm:col-span-2">
             <Input value={form.restaurantName} onChange={(e) => setForm({ ...form, restaurantName: e.target.value })} required maxLength={80} />
           </Field>
-          <Field label="Address">
+          <Field label={t("Address")}>
             <Input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} maxLength={200} />
           </Field>
-          <Field label="Phone">
+          <Field label={t("Phone")}>
             <Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} maxLength={40} />
           </Field>
-          <Field label="Receipt footer" className="sm:col-span-2">
-            <TextArea rows={2} value={form.receiptFooter} onChange={(e) => setForm({ ...form, receiptFooter: e.target.value })} maxLength={300} placeholder="Thank you for dining with us!" />
+          <Field label={t("Receipt footer")} className="sm:col-span-2">
+            <TextArea rows={2} value={form.receiptFooter} onChange={(e) => setForm({ ...form, receiptFooter: e.target.value })} maxLength={300} placeholder={t("Thank you for dining with us!")} />
           </Field>
         </div>
       </Card>
 
       <Card>
-        <CardHeader title="Money & time" description={`Preview: ${preview}`} />
+        <CardHeader title={t("Money & time")} description={t("Preview: {value}", { value: preview })} />
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Currency">
+          <Field label={t("Currency")}>
             <Select value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })}>
               {[...new Set([form.currency, ...CURRENCIES])].map((c) => (
                 <option key={c} value={c}>
@@ -103,16 +144,16 @@ export function SettingsForm({ initial, timezones }: { initial: AppSettings; tim
               ))}
             </Select>
           </Field>
-          <Field label="Number & date format">
+          <Field label={t("Number & date format")}>
             <Select value={form.locale} onChange={(e) => setForm({ ...form, locale: e.target.value })}>
               {LOCALES.map(([id, label]) => (
                 <option key={id} value={id}>
-                  {label}
+                  {t(label)}
                 </option>
               ))}
             </Select>
           </Field>
-          <Field label="Time zone" hint="Defines when your business day starts and ends in reports.">
+          <Field label={t("Time zone")} hint={t("Defines when your business day starts and ends in reports.")}>
             <Select value={form.timezone} onChange={(e) => setForm({ ...form, timezone: e.target.value })}>
               {timezones.map((tz) => (
                 <option key={tz} value={tz}>
@@ -121,16 +162,16 @@ export function SettingsForm({ initial, timezones }: { initial: AppSettings; tim
               ))}
             </Select>
           </Field>
-          <Field label="Sales tax (%)" hint="Applied after discounts. Changes affect new orders only.">
+          <Field label={t("Sales tax (%)")} hint={t("Applied after discounts. Changes affect new orders only.")}>
             <Input type="number" step="0.001" min="0" max="100" value={form.taxPercent} onChange={(e) => setForm({ ...form, taxPercent: e.target.value })} required />
           </Field>
         </div>
       </Card>
 
       <Card>
-        <CardHeader title="Stock" description="Recipes on menu items say how much of each ingredient one item (a plate, a piece, a glass) uses." />
+        <CardHeader title={t("Stock")} description={t("Recipes on menu items say how much of each ingredient one item (a plate, a piece, a glass) uses.")} />
         <fieldset className="mb-4">
-          <legend className="mb-2 text-[13px] font-medium text-ink-2">Take ingredients out of stock</legend>
+          <legend className="mb-2 text-[13px] font-medium text-ink-2">{t("Take ingredients out of stock")}</legend>
           <div className="grid gap-2 sm:grid-cols-2">
             {(
               [
@@ -151,8 +192,8 @@ export function SettingsForm({ initial, timezones }: { initial: AppSettings; tim
                   className="mt-0.5 size-4 accent-ink"
                 />
                 <span>
-                  {label}
-                  <span className="block text-[12.5px] text-muted">{help}</span>
+                  {t(label)}
+                  <span className="block text-[12.5px] text-muted">{t(help)}</span>
                 </span>
               </label>
             ))}
@@ -166,10 +207,9 @@ export function SettingsForm({ initial, timezones }: { initial: AppSettings; tim
             className="mt-0.5 size-4 accent-ink"
           />
           <span>
-            Allow sales when recorded stock runs out
+            {t("Allow sales when recorded stock runs out")}
             <span className="block text-[12.5px] text-muted">
-              Off: the POS blocks orders that need more stock than recorded. On: stock can go negative until the next
-              delivery or count, so service never stops because of a counting error.
+              {t("Off: the POS blocks orders that need more stock than recorded. On: stock can go negative until the next delivery or count, so service never stops because of a counting error.")}
             </span>
           </span>
         </label>
@@ -177,7 +217,7 @@ export function SettingsForm({ initial, timezones }: { initial: AppSettings; tim
 
       <div className="flex justify-end">
         <Button type="submit" disabled={busy}>
-          {busy ? "Saving…" : "Save settings"}
+          {busy ? t("Saving…") : t("Save settings")}
         </Button>
       </div>
     </form>

@@ -15,6 +15,7 @@ import {
 import { BarChart3, Table2 } from "lucide-react";
 import { useApp } from "@/components/app-context";
 import { cn } from "@/lib/format";
+import { useT } from "@/components/i18n-provider";
 
 type Point = { key: string; label: string; netSales: number; grossProfit: number; orders: number };
 
@@ -39,6 +40,8 @@ export function SalesChart({
   firstColumn?: string;
 }) {
   const { fmt, settings } = useApp();
+  const t = useT();
+  const seriesLabel = (k: keyof typeof SERIES) => t(SERIES[k].label);
   const [view, setView] = useState<"chart" | "table">("chart");
   const keys = showProfit ? (["netSales", "grossProfit"] as const) : (["netSales"] as const);
 
@@ -52,13 +55,13 @@ export function SalesChart({
           <div key={k} className="flex items-center justify-between gap-4">
             <span className="flex items-center gap-1.5 text-muted">
               <span className="size-2 rounded-full" style={{ background: SERIES[k].color }} />
-              {SERIES[k].label}
+              {seriesLabel(k)}
             </span>
             <span className="num text-ink">{fmt.money(point[k])}</span>
           </div>
         ))}
         <div className="mt-1 flex justify-between gap-4 border-t border-line pt-1 text-muted">
-          <span>Orders</span>
+          <span>{t("Orders")}</span>
           <span className="num text-ink">{point.orders}</span>
         </div>
       </div>
@@ -69,14 +72,14 @@ export function SalesChart({
     <div>
       <div className="mb-3 flex items-center justify-between gap-3">
         {keys.length > 1 ? (
-          <ul className="flex gap-4 text-[12.5px] text-ink-2" aria-label="Legend">
+          <ul className="flex gap-4 text-[12.5px] text-ink-2" aria-label={t("Legend")}>
             {keys.map((k) => (
               <li key={k} className="flex items-center gap-1.5">
                 <span
                   className={cn("inline-block", k === "netSales" ? "h-2.5 w-2.5 rounded-sm" : "h-0.5 w-3.5 rounded")}
                   style={{ background: SERIES[k].color }}
                 />
-                {SERIES[k].label}
+                {seriesLabel(k)}
               </li>
             ))}
           </ul>
@@ -89,7 +92,7 @@ export function SalesChart({
               key={v}
               onClick={() => setView(v)}
               aria-pressed={view === v}
-              aria-label={v === "chart" ? "Chart view" : "Table view"}
+              aria-label={v === "chart" ? t("Chart view") : t("Table view")}
               className={cn(
                 "rounded px-1.5 py-1",
                 view === v ? "bg-sunken text-ink" : "text-faint hover:text-ink",
@@ -152,11 +155,11 @@ export function SalesChart({
           <table className="w-full text-[13px]">
             <thead className="sticky top-0 bg-sunken text-left text-muted">
               <tr>
-                <th className="px-3 py-2 font-medium">{firstColumn}</th>
-                <th className="px-3 py-2 text-right font-medium">Orders</th>
+                <th className="px-3 py-2 font-medium">{t(firstColumn)}</th>
+                <th className="px-3 py-2 text-right font-medium">{t("Orders")}</th>
                 {keys.map((k) => (
                   <th key={k} className="px-3 py-2 text-right font-medium">
-                    {SERIES[k].label}
+                    {seriesLabel(k)}
                   </th>
                 ))}
               </tr>

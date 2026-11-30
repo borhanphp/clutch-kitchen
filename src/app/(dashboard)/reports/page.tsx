@@ -21,8 +21,9 @@ import {
 } from "@/components/ui";
 import { SalesChart } from "@/components/sales-chart";
 import { RangePicker } from "@/components/range-picker";
+import { getT, titled } from "@/lib/i18n-server";
 
-export const metadata = { title: "Reports" };
+export const generateMetadata = titled("Reports");
 
 
 export default async function ReportsPage({
@@ -35,6 +36,7 @@ export default async function ReportsPage({
   const sp = await searchParams;
   const settings = await getSettings();
   const fmt = makeFormatter(settings);
+  const t = await getT();
 
   let range: ResolvedRange;
   let rangeError: string | null = null;
@@ -55,17 +57,17 @@ export default async function ReportsPage({
     <div>
       <PageHeader
         eyebrow={rangeLabel}
-        title="Sales & profit"
-        description={full ? "Net sales exclude tax and tips. Voided orders are excluded." : "Today's sales. Profit figures are visible to managers."}
+        title={t("Sales & profit")}
+        description={full ? t("Net sales exclude tax and tips. Voided orders are excluded.") : t("Today's sales. Profit figures are visible to managers.")}
         actions={
           full ? (
             <>
             <ButtonLink href={`/reports/stock?${exportQs}`} icon={Boxes}>
-              Stock report
+              {t("Stock report")}
             </ButtonLink>
             <details className="relative">
               <summary className={cn(buttonClass("secondary"), "cursor-pointer list-none")}>
-                <Download className="size-4" aria-hidden /> Export CSV
+                <Download className="size-4" aria-hidden /> {t("Export CSV")}
               </summary>
               <div className="absolute right-0 z-20 mt-1 w-56 rounded-xl border border-line bg-surface p-1 shadow-pop">
                 {[
@@ -76,7 +78,7 @@ export default async function ReportsPage({
                   ["stock", "Stock movement"],
                 ].map(([type, label]) => (
                   <a key={type} href={`/api/reports/export?type=${type}&${exportQs}`} className="block rounded-lg px-3 py-2 text-sm hover:bg-sunken">
-                    {label}
+                    {t(label)}
                   </a>
                 ))}
               </div>
@@ -86,95 +88,95 @@ export default async function ReportsPage({
         }
       />
 
-      {full ? <RangePicker basePath="/reports" range={range} /> : null}
+      {full ? <RangePicker basePath="/reports" range={range} t={t} /> : null}
 
       {rangeError ? (
         <p className="mb-4 flex items-center gap-2 rounded-lg bg-warn-bg px-3 py-2 text-sm text-warn">
-          <AlertTriangle className="size-4" aria-hidden /> {rangeError}. Showing this week instead.
+          <AlertTriangle className="size-4" aria-hidden /> {t(rangeError)}. {t("Showing this week instead.")}
         </p>
       ) : null}
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat emphasis label="Net sales" value={fmt.money(sales.netSales)} sub={sales.discounts ? `${fmt.money(sales.grossSales)} gross − ${fmt.money(sales.discounts)} discounts` : `${sales.orderCount} orders`} />
+        <Stat emphasis label={t("Net sales")} value={fmt.money(sales.netSales)} sub={sales.discounts ? t("{gross} gross − {disc} discounts", { gross: fmt.money(sales.grossSales), disc: fmt.money(sales.discounts) }) : t("{n} orders", { n: sales.orderCount })} />
         {profit ? (
           <>
-            <Stat label="Gross profit" value={fmt.money(profit.grossProfit)} sub={`${fmt.percent(profit.grossMargin)} margin · COGS ${fmt.money(profit.cogs)}`} />
-            <Stat label="Expenses & waste" value={fmt.money(profit.expenses + profit.waste)} sub={`${fmt.money(profit.expenses)} expenses · ${fmt.money(profit.waste)} waste`} />
+            <Stat label={t("Gross profit")} value={fmt.money(profit.grossProfit)} sub={t("{pct} margin · COGS {cogs}", { pct: fmt.percent(profit.grossMargin), cogs: fmt.money(profit.cogs) })} />
+            <Stat label={t("Expenses & waste")} value={fmt.money(profit.expenses + profit.waste)} sub={t("{exp} expenses · {waste} waste", { exp: fmt.money(profit.expenses), waste: fmt.money(profit.waste) })} />
             <Stat
-              label="Net profit"
+              label={t("Net profit")}
               value={fmt.money(profit.netProfit)}
               sub={
                 <span className={profit.netProfit < 0 ? "font-medium text-bad" : "text-good"}>
-                  {sales.netSales > 0 ? `${fmt.percent(profit.netProfit / sales.netSales)} of net sales` : "No sales yet"}
+                  {sales.netSales > 0 ? t("{pct} of net sales", { pct: fmt.percent(profit.netProfit / sales.netSales) }) : t("No sales yet")}
                 </span>
               }
             />
           </>
         ) : (
           <>
-            <Stat label="Orders" value={String(sales.orderCount)} />
-            <Stat label="Average ticket" value={fmt.money(sales.avgTicket)} />
-            <Stat label="Tips" value={fmt.money(sales.tips)} />
+            <Stat label={t("Orders")} value={String(sales.orderCount)} />
+            <Stat label={t("Average ticket")} value={fmt.money(sales.avgTicket)} />
+            <Stat label={t("Tips")} value={fmt.money(sales.tips)} />
           </>
         )}
       </div>
 
       <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-5">
-        <Mini label="Orders" value={String(sales.orderCount)} />
-        <Mini label="Average ticket" value={fmt.money(sales.avgTicket)} />
-        <Mini label="Tax collected" value={fmt.money(sales.tax)} />
-        <Mini label="Tips" value={fmt.money(sales.tips)} />
-        <Mini label="Voids" value={report.voids.count ? `${report.voids.count} · ${fmt.money(report.voids.amount)}` : "0"} tone={report.voids.count ? "bad" : undefined} />
+        <Mini label={t("Orders")} value={String(sales.orderCount)} />
+        <Mini label={t("Average ticket")} value={fmt.money(sales.avgTicket)} />
+        <Mini label={t("Tax collected")} value={fmt.money(sales.tax)} />
+        <Mini label={t("Tips")} value={fmt.money(sales.tips)} />
+        <Mini label={t("Voids")} value={report.voids.count ? `${report.voids.count} · ${fmt.money(report.voids.amount)}` : "0"} tone={report.voids.count ? "bad" : undefined} />
       </div>
 
       <Card className="mt-4">
         <CardHeader
-          title={profit ? "Net sales and gross profit" : "Net sales"}
-          description={report.granularity === "hour" ? `By hour, ${settings.timezone}` : `By day, ${settings.timezone}. Gross profit is net sales minus food cost. Expenses are in the cards above.`}
+          title={profit ? t("Net sales and gross profit") : t("Net sales")}
+          description={report.granularity === "hour" ? t("By hour, {tz}", { tz: settings.timezone }) : t("By day, {tz}. Gross profit is net sales minus food cost. Expenses are in the cards above.", { tz: settings.timezone })}
         />
         <SalesChart data={report.series} showProfit={!!profit} firstColumn={report.granularity === "hour" ? "Hour" : "Date"} />
       </Card>
 
       <div className="mt-4 grid gap-4 lg:grid-cols-3">
         <Card>
-          <CardHeader title="Payment methods" description="Money collected, including tax and tips" />
-          <BarList rows={report.payments.map((p) => ({ name: enumLabel(p.name), amount: p.amount, sub: `${p.count}×` }))} format={fmt.money} empty="No payments" />
+          <CardHeader title={t("Payment methods")} description={t("Money collected, including tax and tips")} />
+          <BarList rows={report.payments.map((p) => ({ name: t(enumLabel(p.name)), amount: p.amount, sub: `${p.count}×` }))} format={fmt.money} empty={t("No payments")} />
         </Card>
         <Card>
-          <CardHeader title="Categories" description="Net sales" />
-          <BarList rows={report.categories.map((c) => ({ name: c.name, amount: c.amount, sub: `${c.count} sold` }))} format={fmt.money} empty="No sales" />
+          <CardHeader title={t("Categories")} description={t("Net sales")} />
+          <BarList rows={report.categories.map((c) => ({ name: c.name, amount: c.amount, sub: t("{n} sold", { n: c.count }) }))} format={fmt.money} empty={t("No sales")} />
         </Card>
         <Card>
-          <CardHeader title="Staff" description="Net sales rung up" />
-          <BarList rows={report.staff.map((s) => ({ name: s.name, amount: s.amount, sub: `${s.count} orders` }))} format={fmt.money} empty="No sales" />
+          <CardHeader title={t("Staff")} description={t("Net sales rung up")} />
+          <BarList rows={report.staff.map((s) => ({ name: s.name, amount: s.amount, sub: t("{n} orders", { n: s.count }) }))} format={fmt.money} empty={t("No sales")} />
         </Card>
         <Card>
-          <CardHeader title="Order types" description="Net sales" />
-          <BarList rows={report.orderTypes.map((o) => ({ name: enumLabel(o.name), amount: o.amount, sub: `${o.count} orders` }))} format={fmt.money} empty="No sales" />
+          <CardHeader title={t("Order types")} description={t("Net sales")} />
+          <BarList rows={report.orderTypes.map((o) => ({ name: t(enumLabel(o.name)), amount: o.amount, sub: t("{n} orders", { n: o.count }) }))} format={fmt.money} empty={t("No sales")} />
         </Card>
         {profit ? (
           <Card className="lg:col-span-2">
-            <CardHeader title="Expenses by category" />
-            <BarList rows={report.expensesByCategory.map((e) => ({ name: enumLabel(e.name), amount: e.amount }))} format={fmt.money} empty="No expenses in this period" />
+            <CardHeader title={t("Expenses by category")} />
+            <BarList rows={report.expensesByCategory.map((e) => ({ name: t(enumLabel(e.name)), amount: e.amount }))} format={fmt.money} empty={t("No expenses in this period")} />
           </Card>
         ) : null}
       </div>
 
       <div className="mt-4">
-        <h2 className="mb-3 text-[15px] font-semibold tracking-tight">Item performance</h2>
+        <h2 className="mb-3 text-[15px] font-semibold tracking-tight">{t("Item performance")}</h2>
         {report.topItems.length === 0 ? (
-          <p className="rounded-card border border-dashed border-line-strong py-8 text-center text-sm text-muted">No sales in this period.</p>
+          <p className="rounded-card border border-dashed border-line-strong py-8 text-center text-sm text-muted">{t("No sales in this period.")}</p>
         ) : (
           <TableWrap>
             <thead>
               <tr className={theadRow}>
-                <th className={th}>Item</th>
-                <th className={`${th} text-right`}>Sold</th>
-                <th className={`${th} text-right`}>Net revenue</th>
+                <th className={th}>{t("Item")}</th>
+                <th className={`${th} text-right`}>{t("Sold")}</th>
+                <th className={`${th} text-right`}>{t("Net revenue")}</th>
                 {profit ? (
                   <>
-                    <th className={`${th} text-right`}>Food cost</th>
-                    <th className={`${th} text-right`}>Margin</th>
+                    <th className={`${th} text-right`}>{t("Food cost")}</th>
+                    <th className={`${th} text-right`}>{t("Margin")}</th>
                   </>
                 ) : null}
               </tr>

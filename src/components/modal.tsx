@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui";
 import { cn } from "@/lib/format";
+import { useT } from "@/components/i18n-provider";
 
 export function Modal({
   open,
@@ -23,6 +24,7 @@ export function Modal({
   footer?: React.ReactNode;
   size?: "sm" | "md" | "lg" | "xl";
 }) {
+  const t = useT();
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
@@ -49,7 +51,7 @@ export function Modal({
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4">
-      <div className="absolute inset-0 bg-ink/40 backdrop-blur-[2px]" onClick={onClose} />
+      <div className="absolute inset-0 bg-black/50 backdrop-blur-[2px]" onClick={onClose} />
       <div
         ref={panelRef}
         role="dialog"
@@ -71,7 +73,7 @@ export function Modal({
           <button
             onClick={onClose}
             className="-mr-1 rounded-md p-1 text-faint hover:bg-sunken hover:text-ink"
-            aria-label="Close"
+            aria-label={t("Close")}
           >
             <X className="size-4" />
           </button>
@@ -94,7 +96,7 @@ export function ConfirmDialog({
   onConfirm,
   title,
   description,
-  confirmLabel = "Confirm",
+  confirmLabel,
   danger,
 }: {
   open: boolean;
@@ -105,6 +107,7 @@ export function ConfirmDialog({
   confirmLabel?: string;
   danger?: boolean;
 }) {
+  const t = useT();
   const [busy, setBusy] = useState(false);
   return (
     <Modal
@@ -115,7 +118,7 @@ export function ConfirmDialog({
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={busy}>
-            Cancel
+            {t("Cancel")}
           </Button>
           <Button
             data-autofocus
@@ -130,7 +133,7 @@ export function ConfirmDialog({
               }
             }}
           >
-            {busy ? "Working…" : confirmLabel}
+            {busy ? t("Working…") : (confirmLabel ?? t("Confirm"))}
           </Button>
         </>
       }

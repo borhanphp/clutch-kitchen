@@ -22,6 +22,7 @@ import {
 } from "@/components/ui";
 import { api } from "@/lib/client-api";
 import { cn, enumLabel } from "@/lib/format";
+import { useT } from "@/components/i18n-provider";
 
 type User = {
   id: string;
@@ -44,6 +45,7 @@ export function StaffClient({ users, currentUserId, assignable }: { users: User[
   const router = useRouter();
   const toast = useToast();
   const { fmt } = useApp();
+  const t = useT();
   const [editing, setEditing] = useState<User | "new" | null>(null);
   const [resetting, setResetting] = useState<User | null>(null);
   const [confirm, setConfirm] = useState<{ title: string; body: string; label: string; run: () => Promise<void> } | null>(null);
@@ -62,11 +64,11 @@ export function StaffClient({ users, currentUserId, assignable }: { users: User[
   return (
     <div>
       <PageHeader
-        title="Staff"
-        description="Accounts and what each role can do."
+        title={t("Staff")}
+        description={t("Accounts and what each role can do.")}
         actions={
           <Button icon={Plus} onClick={() => setEditing("new")}>
-            Staff member
+            {t("Staff member")}
           </Button>
         }
       />
@@ -74,8 +76,8 @@ export function StaffClient({ users, currentUserId, assignable }: { users: User[
       <div className="mb-4 grid gap-2 md:grid-cols-3">
         {(["OWNER", "MANAGER", "CASHIER"] as Role[]).map((r) => (
           <div key={r} className="rounded-xl border border-line bg-surface px-3.5 py-2.5">
-            <p className="text-[13px] font-medium">{enumLabel(r)}</p>
-            <p className="text-[12.5px] text-muted">{ROLE_HELP[r]}</p>
+            <p className="text-[13px] font-medium">{t(enumLabel(r))}</p>
+            <p className="text-[12.5px] text-muted">{t(ROLE_HELP[r])}</p>
           </div>
         ))}
       </div>
@@ -83,10 +85,10 @@ export function StaffClient({ users, currentUserId, assignable }: { users: User[
       <TableWrap>
         <thead>
           <tr className={theadRow}>
-            <th className={th}>Name</th>
-            <th className={th}>Role</th>
-            <th className={th}>Status</th>
-            <th className={th}>Joined</th>
+            <th className={th}>{t("Name")}</th>
+            <th className={th}>{t("Role")}</th>
+            <th className={th}>{t("Status")}</th>
+            <th className={th}>{t("Joined")}</th>
             <th className={th} />
           </tr>
         </thead>
@@ -99,38 +101,38 @@ export function StaffClient({ users, currentUserId, assignable }: { users: User[
                 <td className={td}>
                   <p className="flex items-center gap-2 font-medium">
                     {u.name}
-                    {self ? <Badge tone="accent">You</Badge> : null}
+                    {self ? <Badge tone="accent">{t("You")}</Badge> : null}
                   </p>
                   <p className="text-[12.5px] text-muted">{u.email}</p>
                 </td>
                 <td className={td}>
                   <Badge tone={u.role === "OWNER" ? "info" : "neutral"} icon={u.role === "OWNER" ? ShieldCheck : undefined}>
-                    {enumLabel(u.role)}
+                    {t(enumLabel(u.role))}
                   </Badge>
                 </td>
-                <td className={td}>{u.active ? <Badge tone="good">Active</Badge> : <Badge tone="bad">Deactivated</Badge>}</td>
+                <td className={td}>{u.active ? <Badge tone="good">{t("Active")}</Badge> : <Badge tone="bad">{t("Deactivated")}</Badge>}</td>
                 <td className={`${td} text-muted`}>{fmt.date(u.createdAt)}</td>
                 <td className={`${td} text-right`}>
                   {manageable ? (
                     <div className="flex justify-end gap-1">
-                      <Button size="sm" variant="ghost" icon={Pencil} onClick={() => setEditing(u)} aria-label={`Edit ${u.name}`} />
-                      <Button size="sm" variant="ghost" icon={KeyRound} onClick={() => setResetting(u)} aria-label={`Reset password for ${u.name}`} />
+                      <Button size="sm" variant="ghost" icon={Pencil} onClick={() => setEditing(u)} aria-label={t("Edit {name}", { name: u.name })} />
+                      <Button size="sm" variant="ghost" icon={KeyRound} onClick={() => setResetting(u)} aria-label={t("Reset password for {name}", { name: u.name })} />
                       <Button
                         size="sm"
                         variant="ghost"
                         icon={Power}
-                        aria-label={u.active ? `Deactivate ${u.name}` : `Reactivate ${u.name}`}
+                        aria-label={u.active ? t("Deactivate {name}", { name: u.name }) : t("Reactivate {name}", { name: u.name })}
                         onClick={() =>
                           u.active
                             ? setConfirm({
-                                title: `Deactivate ${u.name}?`,
-                                body: "They will be signed out on their next action and can't sign in. Their sales history is kept.",
-                                label: "Deactivate",
+                                title: t("Deactivate {name}?", { name: u.name }),
+                                body: t("They will be signed out on their next action and can't sign in. Their sales history is kept."),
+                                label: t("Deactivate"),
                                 run: async () => {
-                                  if (await patch(u, { active: false }, `${u.name} deactivated`)) setConfirm(null);
+                                  if (await patch(u, { active: false }, t("{name} deactivated", { name: u.name }))) setConfirm(null);
                                 },
                               })
-                            : patch(u, { active: true }, `${u.name} reactivated`)
+                            : patch(u, { active: true }, t("{name} reactivated", { name: u.name }))
                         }
                       />
                       {u.orders === 0 ? (
@@ -138,16 +140,16 @@ export function StaffClient({ users, currentUserId, assignable }: { users: User[
                           size="sm"
                           variant="ghost"
                           icon={Trash2}
-                          aria-label={`Delete ${u.name}`}
+                          aria-label={t("Delete {name}", { name: u.name })}
                           onClick={() =>
                             setConfirm({
-                              title: `Delete ${u.name}?`,
-                              body: "This permanently removes the account.",
-                              label: "Delete",
+                              title: t("Delete {name}?", { name: u.name }),
+                              body: t("This permanently removes the account."),
+                              label: t("Delete"),
                               run: async () => {
                                 const res = await api(`/api/staff/${u.id}`, { method: "DELETE" });
                                 if (!res.ok) return toast.error(res.error);
-                                toast.success(`${u.name} deleted`);
+                                toast.success(t("{name} deleted", { name: u.name }));
                                 setConfirm(null);
                                 router.refresh();
                               },
@@ -158,7 +160,7 @@ export function StaffClient({ users, currentUserId, assignable }: { users: User[
                     </div>
                   ) : self ? (
                     <a href="/account" className="text-[13px] text-ember-600 hover:underline">
-                      My account
+                      {t("My account")}
                     </a>
                   ) : null}
                 </td>
@@ -195,6 +197,7 @@ export function StaffClient({ users, currentUserId, assignable }: { users: User[
 
 function UserModal({ user, assignable, onClose, onSaved }: { user: User | null; assignable: Role[]; onClose: () => void; onSaved: () => void }) {
   const toast = useToast();
+  const t = useT();
   const [form, setForm] = useState({
     name: user?.name ?? "",
     email: user?.email ?? "",
@@ -211,41 +214,41 @@ function UserModal({ user, assignable, onClose, onSaved }: { user: User | null; 
       : await api("/api/staff", { body: form });
     setBusy(false);
     if (!res.ok) return toast.error(res.error);
-    toast.success(user ? `${form.name} updated` : `Account created for ${form.name}`);
+    toast.success(user ? t("{name} updated", { name: form.name }) : t("Account created for {name}", { name: form.name }));
     onSaved();
   }
 
   return (
-    <Modal open onClose={onClose} title={user ? `Edit ${user.name}` : "New staff member"}>
+    <Modal open onClose={onClose} title={user ? t("Edit {name}", { name: user.name }) : t("New staff member")}>
       <form onSubmit={save} className="space-y-3">
-        <Field label="Full name">
+        <Field label={t("Full name")}>
           <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required maxLength={80} />
         </Field>
         {!user ? (
           <>
-            <Field label="Email">
+            <Field label={t("Email")}>
               <Input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required autoComplete="off" />
             </Field>
-            <Field label="Temporary password" hint={`At least ${PASSWORD_MIN} characters. Ask them to change it from My account.`}>
+            <Field label={t("Temporary password")} hint={t("At least {n} characters. Ask them to change it from My account.", { n: PASSWORD_MIN })}>
               <Input type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required minLength={PASSWORD_MIN} autoComplete="new-password" />
             </Field>
           </>
         ) : null}
-        <Field label="Role" hint={ROLE_HELP[form.role]}>
+        <Field label={t("Role")} hint={t(ROLE_HELP[form.role])}>
           <Select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as Role })}>
             {assignable.map((r) => (
               <option key={r} value={r}>
-                {enumLabel(r)}
+                {t(enumLabel(r))}
               </option>
             ))}
           </Select>
         </Field>
         <div className="flex justify-end gap-2 pt-2">
           <Button type="button" variant="secondary" onClick={onClose}>
-            Cancel
+            {t("Cancel")}
           </Button>
           <Button type="submit" disabled={busy}>
-            {busy ? "Saving…" : user ? "Save" : "Create account"}
+            {busy ? t("Saving…") : user ? t("Save") : t("Create account")}
           </Button>
         </div>
       </form>
@@ -255,6 +258,7 @@ function UserModal({ user, assignable, onClose, onSaved }: { user: User | null; 
 
 function ResetModal({ user, onClose }: { user: User; onClose: () => void }) {
   const toast = useToast();
+  const t = useT();
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -264,22 +268,22 @@ function ResetModal({ user, onClose }: { user: User; onClose: () => void }) {
     const res = await api(`/api/staff/${user.id}`, { method: "PATCH", body: { password } });
     setBusy(false);
     if (!res.ok) return toast.error(res.error);
-    toast.success(`Password reset for ${user.name}`);
+    toast.success(t("Password reset for {name}", { name: user.name }));
     onClose();
   }
 
   return (
-    <Modal open onClose={onClose} title={`Reset password for ${user.name}`} size="sm">
+    <Modal open onClose={onClose} title={t("Reset password for {name}", { name: user.name })} size="sm">
       <form onSubmit={save} className="space-y-3">
-        <Field label="New password" hint={`At least ${PASSWORD_MIN} characters. Share it with them privately.`}>
+        <Field label={t("New password")} hint={t("At least {n} characters. Share it with them privately.", { n: PASSWORD_MIN })}>
           <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={PASSWORD_MIN} autoComplete="new-password" />
         </Field>
         <div className="flex justify-end gap-2">
           <Button type="button" variant="secondary" onClick={onClose}>
-            Cancel
+            {t("Cancel")}
           </Button>
           <Button type="submit" disabled={busy || password.length < PASSWORD_MIN}>
-            {busy ? "Saving…" : "Reset password"}
+            {busy ? t("Saving…") : t("Reset password")}
           </Button>
         </div>
       </form>

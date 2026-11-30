@@ -3,8 +3,9 @@ import { prisma } from "@/lib/prisma";
 import { assignableRoles } from "@/lib/permissions";
 import { userSelect } from "@/lib/staff";
 import { StaffClient } from "./staff-client";
+import { titled } from "@/lib/i18n-server";
 
-export const metadata = { title: "Staff" };
+export const generateMetadata = titled("Staff");
 
 export default async function StaffPage() {
   const session = await requireCapability("staff");

@@ -20,8 +20,9 @@ import {
   theadRow,
   type Tone,
 } from "@/components/ui";
+import { getT, titled } from "@/lib/i18n-server";
 
-export const metadata = { title: "Audit log" };
+export const generateMetadata = titled("Audit log");
 const PAGE_SIZE = 50;
 
 const ENTITIES = ["Order", "MenuItem", "Category", "InventoryItem", "Purchase", "Supplier", "Expense", "User", "Setting"];
@@ -36,6 +37,7 @@ export default async function AuditPage({
   await requireCapability("audit");
   const sp = await searchParams;
   const fmt = makeFormatter(await getSettings());
+  const t = await getT();
   const page = Math.max(Number(sp.page) || 1, 1);
 
   const where: Prisma.AuditLogWhereInput = {};
@@ -62,50 +64,50 @@ export default async function AuditPage({
 
   return (
     <div>
-      <PageHeader title="Audit log" description="Who changed what: prices, stock, voids, discounts, staff and settings." />
+      <PageHeader title={t("Audit log")} description={t("Who changed what: prices, stock, voids, discounts, staff and settings.")} />
       <form className="mb-4 grid gap-2 rounded-card border border-line bg-surface p-3 sm:grid-cols-[170px_170px_1fr_auto]">
-        <Select name="entity" defaultValue={sp.entity ?? ""} aria-label="Area">
-          <option value="">All areas</option>
+        <Select name="entity" defaultValue={sp.entity ?? ""} aria-label={t("Area")}>
+          <option value="">{t("All areas")}</option>
           {ENTITIES.map((e) => (
             <option key={e} value={e}>
-              {e.replace(/([a-z])([A-Z])/g, "$1 $2")}
+              {t(e.replace(/([a-z])([A-Z])/g, "$1 $2"))}
             </option>
           ))}
         </Select>
-        <Select name="user" defaultValue={sp.user ?? ""} aria-label="Staff member">
-          <option value="">Everyone</option>
+        <Select name="user" defaultValue={sp.user ?? ""} aria-label={t("Staff member")}>
+          <option value="">{t("Everyone")}</option>
           {users.map((u) => (
             <option key={u.id} value={u.id}>
               {u.name}
             </option>
           ))}
         </Select>
-        <Input name="q" defaultValue={sp.q} placeholder="Search descriptions" aria-label="Search" />
+        <Input name="q" defaultValue={sp.q} placeholder={t("Search descriptions")} aria-label={t("Search")} />
         <div className="flex items-center gap-2">
-          <Button type="submit">Filter</Button>
+          <Button type="submit">{t("Filter")}</Button>
           <Link href="/audit" className="text-[13px] text-muted hover:text-ink">
-            Reset
+            {t("Reset")}
           </Link>
         </div>
       </form>
 
       {logs.length === 0 ? (
-        <EmptyState icon={History} title="No activity recorded" description="Changes made from now on will appear here." />
+        <EmptyState icon={History} title={t("No activity recorded")} description={t("Changes made from now on will appear here.")} />
       ) : (
         <TableWrap>
           <thead>
             <tr className={theadRow}>
-              <th className={th}>When</th>
-              <th className={th}>Who</th>
-              <th className={th}>Action</th>
-              <th className={th}>Details</th>
+              <th className={th}>{t("When")}</th>
+              <th className={th}>{t("Who")}</th>
+              <th className={th}>{t("Action")}</th>
+              <th className={th}>{t("Details")}</th>
             </tr>
           </thead>
           <tbody>
             {logs.map((l) => (
               <tr key={l.id} className={tbodyRow}>
                 <td className={`${td} whitespace-nowrap text-muted`}>{fmt.dateTime(l.createdAt)}</td>
-                <td className={`${td} whitespace-nowrap`}>{l.user?.name ?? <span className="text-faint">Deleted user</span>}</td>
+                <td className={`${td} whitespace-nowrap`}>{l.user?.name ?? <span className="text-faint">{t("Deleted user")}</span>}</td>
                 <td className={td}>
                   <Badge tone={toneFor(l.action)}>{l.action}</Badge>
                 </td>
@@ -123,7 +125,7 @@ export default async function AuditPage({
           </tbody>
         </TableWrap>
       )}
-      <Pagination page={page} pageCount={Math.ceil(total / PAGE_SIZE)} total={total} hrefFor={href} noun="entries" />
+      <Pagination page={page} pageCount={Math.ceil(total / PAGE_SIZE)} total={total} hrefFor={href} noun={t("entries")} t={t} />
     </div>
   );
 }

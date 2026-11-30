@@ -1,0 +1,873 @@
+.page {
+  --chili: #8c1c13;
+  --chili-deep: #64100a;
+  --cream: #fff2dc;
+  --haldi: #ffc233;
+  --paper: #fdf6e7;
+  --card: #fffcf4;
+  --text: #2b130d;
+  --soft: #6d5045;
+  --rule: #e8d5b5;
+  --band: #f7e7c6;
+  --accent: #a3230f;
+  --leaf: #17694b;
+  --warn: #a85b00;
+  --late: #b3201a;
+  background: var(--paper);
+  color: var(--text);
+  font-family: var(--font-anek), var(--font-bengali), sans-serif;
+  font-feature-settings: normal;
+  font-size: 1.125rem;
+  line-height: 1.65;
+  overflow-x: clip;
+}
+:global(html[data-theme="dark"]) .page {
+  --paper: #17100d;
+  --card: #221814;
+  --text: #f8ecd8;
+  --soft: #c3aa97;
+  --rule: #3d2c24;
+  --band: #1f1611;
+  --accent: #ffb04a;
+  --leaf: #5cc79a;
+  --warn: #f5b04c;
+  --late: #ff8a7d;
+}
+.page :focus-visible {
+  outline: 3px solid var(--haldi);
+  outline-offset: 3px;
+}
+.wrap {
+  width: min(1240px, 100% - 2.5rem);
+  margin-inline: auto;
+}
+.section {
+  padding-block: clamp(4rem, 7.5vw, 6.5rem);
+}
+.section h3 {
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.35;
+  text-wrap: balance;
+}
+.h2 {
+  max-width: 17em;
+  font-size: clamp(2.1rem, 4.6vw, 3.6rem);
+  font-weight: 800;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+.sub {
+  margin-top: 1rem;
+  max-width: 36em;
+  color: var(--soft);
+  font-size: 1.2rem;
+}
+.skip {
+  position: absolute;
+  left: -999px;
+  z-index: 50;
+  padding: 0.5rem 1rem;
+  background: var(--haldi);
+  color: #2b130d;
+}
+.skip:focus {
+  left: 1rem;
+  top: 1rem;
+}
+
+/* ── Hero ─────────────────────────────────────────────── */
+.hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: var(--chili);
+  color: var(--cream);
+  padding-bottom: 5rem;
+}
+.heroAlpona {
+  position: absolute;
+  z-index: -1;
+  right: -14rem;
+  top: -6rem;
+  width: 64rem;
+  color: rgb(255 226 170 / 0.17);
+  animation: turn 240s linear infinite;
+}
+.nav {
+  display: flex;
+  align-items: center;
+  gap: 2rem;
+  padding-block: 1.25rem;
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.7rem;
+  font-size: 1.15rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.brandMark {
+  display: grid;
+  place-items: center;
+  width: 2.4rem;
+  height: 2.4rem;
+  border-radius: 0.7rem;
+  background: var(--haldi);
+  color: var(--chili-deep);
+}
+.navLinks {
+  display: none;
+  gap: 1.75rem;
+  margin-inline: auto;
+  font-weight: 500;
+}
+.navLinks a:hover {
+  color: var(--haldi);
+}
+.navEnd {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-left: auto;
+}
+.iconBtn {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 999px;
+}
+.iconBtn:hover {
+  background: rgb(255 255 255 / 0.12);
+}
+.navLogin {
+  padding: 0.5rem 1.15rem;
+  border: 2px solid var(--cream);
+  border-radius: 999px;
+  font-weight: 700;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.navLogin:hover {
+  background: var(--cream);
+  color: var(--chili-deep);
+}
+.heroGrid {
+  display: grid;
+  gap: 2.5rem;
+  align-items: center;
+  padding-top: clamp(1.5rem, 4vw, 3rem);
+}
+.heroText h1 {
+  font-size: clamp(2.9rem, 6.1vw, 5.5rem);
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+.heroText em {
+  display: block;
+  font-style: normal;
+  color: var(--haldi);
+}
+.lead {
+  margin-top: 1.25rem;
+  max-width: 30em;
+  font-size: clamp(1.15rem, 1.7vw, 1.35rem);
+}
+.heroCtas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.85rem;
+  margin-top: 2rem;
+}
+.btnHaldi,
+.btnLine,
+.btnInk {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  min-height: 3.25rem;
+  padding: 0.35rem 1.5rem;
+  border-radius: 999px;
+  font-size: 1.15rem;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    transform 140ms ease,
+    background-color 140ms ease,
+    box-shadow 140ms ease;
+}
+.btnHaldi {
+  background: var(--haldi);
+  color: #3a1009;
+  box-shadow: 0 5px 0 #b87d06;
+}
+.btnHaldi:hover {
+  background: #ffd063;
+}
+.btnHaldi:active {
+  transform: translateY(4px);
+  box-shadow: 0 1px 0 #b87d06;
+}
+.btnLine {
+  border: 2px solid rgb(255 242 220 / 0.6);
+  color: var(--cream);
+}
+.btnLine:hover {
+  border-color: var(--cream);
+  background: rgb(255 255 255 / 0.08);
+}
+.btnInk {
+  background: var(--text);
+  color: var(--paper);
+}
+.btnHaldi:disabled,
+.btnLine:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* ── Pot demo ─────────────────────────────────────────── */
+.demo {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  align-items: center;
+  column-gap: 0.75rem;
+  scroll-margin-top: 1rem;
+}
+.handi {
+  width: 100%;
+  overflow: visible;
+}
+.handiNumber {
+  font: 800 50px var(--font-anek), sans-serif;
+  fill: #fff6e4;
+}
+.handiUnit {
+  font: 600 20px var(--font-anek), sans-serif;
+  fill: #ffe3b0;
+}
+.level {
+  transition: transform 520ms cubic-bezier(0.3, 1.25, 0.5, 1);
+}
+.steam path {
+  opacity: 0.5;
+  animation: steam 3.6s ease-in-out infinite;
+}
+.steam path:nth-child(2) {
+  animation-delay: -1.2s;
+}
+.steam path:nth-child(3) {
+  animation-delay: -2.4s;
+}
+.flames path {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: flicker 900ms ease-in-out infinite alternate;
+}
+.flames path:nth-child(2) {
+  animation-delay: -350ms;
+}
+.flames path:nth-child(3) {
+  animation-delay: -650ms;
+}
+.ticketWrap {
+  overflow: hidden;
+  padding: 0.25rem 0.5rem 1.25rem;
+  border-top: 8px solid var(--chili-deep);
+  border-radius: 6px;
+}
+.ticket {
+  padding: 1rem 1.1rem 1.75rem;
+  background: #fffaf0;
+  color: #2b130d;
+  font-size: 1rem;
+  line-height: 1.5;
+  clip-path: polygon(
+    0 0, 100% 0, 100% calc(100% - 10px), 92% 100%, 84% calc(100% - 10px), 76% 100%, 68% calc(100% - 10px), 60% 100%,
+    52% calc(100% - 10px), 44% 100%, 36% calc(100% - 10px), 28% 100%, 20% calc(100% - 10px), 12% 100%, 4% calc(100% - 10px), 0 100%
+  );
+  animation: print 320ms cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+.ticketHead {
+  padding-bottom: 0.5rem;
+  border-bottom: 2px dashed #cfb98f;
+  font-weight: 700;
+  text-align: center;
+}
+.ticket dl > div,
+.bill > div,
+.khataPage dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.ticket dl > div {
+  padding-top: 0.45rem;
+}
+.ticket dd {
+  font-weight: 700;
+  white-space: nowrap;
+}
+.ticketTotal {
+  margin-top: 0.5rem;
+  border-top: 2px dashed #cfb98f;
+  color: #a3230f;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+.demoControls {
+  grid-column: 1 / -1;
+  margin-top: 1.1rem;
+}
+.demoNote,
+.demoWarn {
+  margin-bottom: 0.75rem;
+  text-align: center;
+  font-weight: 600;
+}
+.demoWarn {
+  color: var(--haldi);
+}
+.demoButtons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.75rem;
+}
+
+/* ── Ribbon ───────────────────────────────────────────── */
+.ribbon {
+  position: relative;
+  z-index: 1;
+  width: 104%;
+  margin: -2.2rem -2% 0;
+  overflow: hidden;
+  background: var(--haldi);
+  color: #3a1009;
+  transform: rotate(-1.2deg);
+}
+.ribbonTrack {
+  display: flex;
+  width: max-content;
+  animation: slide 48s linear infinite;
+}
+.ribbon:hover .ribbonTrack {
+  animation-play-state: paused;
+}
+.ribbon ul {
+  display: flex;
+}
+.ribbon li {
+  display: flex;
+  align-items: center;
+  padding-block: 0.8rem;
+  font-size: 1.45rem;
+  font-weight: 800;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.ribbon li::after {
+  content: "";
+  width: 0.8rem;
+  height: 0.8rem;
+  margin-inline: 1.6rem;
+  background: var(--chili);
+  border-radius: 0 100% 0 100%;
+  transform: rotate(45deg);
+}
+
+/* ── Questions ────────────────────────────────────────── */
+.chits {
+  display: grid;
+  gap: 1.75rem;
+  margin-top: 3rem;
+}
+.chit {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  padding: 2rem 1.75rem 1.75rem;
+  background: var(--card);
+  border: 1px solid var(--rule);
+  box-shadow: 0 14px 30px -18px rgb(70 25 5 / 0.45);
+}
+.chitQ {
+  font-size: 1.55rem;
+  font-weight: 700;
+  line-height: 1.4;
+  text-wrap: balance;
+}
+.chitA {
+  margin-top: auto;
+  padding-top: 1.1rem;
+  border-top: 2px dashed var(--rule);
+  color: var(--soft);
+}
+.border {
+  display: block;
+}
+
+/* ── Day ──────────────────────────────────────────────── */
+.dayBand,
+.profitBand {
+  background: var(--band);
+}
+.day {
+  display: grid;
+  gap: 2.5rem;
+  margin-top: 3.5rem;
+}
+.day li {
+  position: relative;
+  padding-left: 2rem;
+  border-left: 3px solid var(--accent);
+}
+.day li::before {
+  content: "";
+  position: absolute;
+  left: -0.72rem;
+  top: 0.55rem;
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 999px;
+  border: 4px solid var(--band);
+  background: var(--accent);
+}
+.dayTime {
+  color: var(--accent);
+  font-size: 1.9rem;
+  font-weight: 800;
+  line-height: 1.3;
+}
+.day h3 {
+  margin-top: 0.35rem;
+}
+.day h3 + p {
+  margin-top: 0.4rem;
+  color: var(--soft);
+}
+
+/* ── Features ─────────────────────────────────────────── */
+.bento {
+  display: grid;
+  gap: 1.25rem;
+  margin-top: 3rem;
+}
+.cell {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: clamp(1.5rem, 3vw, 2.25rem);
+  border-radius: 1.5rem;
+  background: var(--card);
+  border: 1px solid var(--rule);
+}
+.cell p {
+  color: var(--soft);
+}
+.cell .btnInk {
+  align-self: flex-start;
+  margin-top: auto;
+}
+.cellPos {
+  background: #12513b;
+  border-color: transparent;
+  color: #fdf6e7;
+}
+.cellPos p {
+  margin-top: 0.4rem;
+  color: #cfe9da;
+}
+.cellRecipe {
+  background: var(--haldi);
+  border-color: transparent;
+  color: #3a1009;
+}
+.cellRecipe p {
+  color: #55200c;
+}
+.bill {
+  padding: 1.1rem 1.25rem;
+  border-radius: 0.9rem;
+  background: #fffaf0;
+  color: #2b130d;
+}
+.bill > div {
+  padding-block: 0.4rem;
+}
+.bill dd,
+.khataPage dd {
+  font-weight: 700;
+  white-space: nowrap;
+}
+.billDone {
+  margin-top: 0.3rem;
+  border-top: 2px dashed #cfb98f;
+  color: #17694b;
+  font-weight: 700;
+}
+.kots {
+  display: grid;
+  gap: 0.6rem;
+}
+.kots li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.7rem;
+  padding: 0.65rem 1rem;
+  border-left: 6px solid var(--tone);
+  border-radius: 0.5rem;
+  background: var(--band);
+}
+.kots span {
+  margin-left: auto;
+  color: var(--tone);
+  font-weight: 700;
+}
+.kots li[data-tone="ok"] {
+  --tone: var(--leaf);
+}
+.kots li[data-tone="warn"] {
+  --tone: var(--warn);
+}
+.kots li[data-tone="late"] {
+  --tone: var(--late);
+}
+.recipe {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.recipe b {
+  width: 100%;
+  font-size: 1.25rem;
+}
+.recipe span {
+  padding: 0.1rem 0.85rem;
+  border-radius: 999px;
+  background: #fff2dc;
+  font-weight: 600;
+}
+
+.log {
+  display: grid;
+  gap: 0.6rem;
+  margin-top: auto;
+}
+.log li {
+  padding-left: 0.9rem;
+  border-left: 3px solid var(--accent);
+  font-weight: 500;
+  line-height: 1.45;
+}
+.log time {
+  display: block;
+  color: var(--accent);
+  font-weight: 700;
+}
+
+/* ── Halkhata ledger ──────────────────────────────────── */
+.profit {
+  display: grid;
+  gap: 3rem;
+  align-items: center;
+}
+.khata {
+  position: relative;
+  overflow: hidden;
+  padding: 1.25rem 1.25rem 1.25rem clamp(2.5rem, 7vw, 4.5rem);
+  border-radius: 0.5rem 1rem 1rem 0.5rem;
+  background: #a81f16;
+  box-shadow: 0 30px 50px -28px rgb(60 10 0 / 0.7);
+}
+.khata::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: clamp(1.25rem, 3.5vw, 2.25rem);
+  background: #7d120b;
+  border-right: 3px dotted var(--haldi);
+}
+.khataAlpona {
+  position: absolute;
+  left: -9rem;
+  bottom: -9rem;
+  width: 22rem;
+  color: rgb(255 242 220 / 0.35);
+}
+.khataPage {
+  position: relative;
+  padding: 1.5rem clamp(1rem, 3vw, 2rem) 1.75rem;
+  background: #fffaf0;
+  color: #2b130d;
+  font-size: clamp(1.1rem, 1.8vw, 1.3rem);
+}
+.khataTitle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 0.6rem;
+  border-bottom: 3px double #a81f16;
+  font-size: 1.5rem;
+  font-weight: 800;
+}
+.khataTitle span {
+  color: #6d5045;
+  font-size: 1rem;
+  font-weight: 500;
+}
+.khataPage dl > div {
+  padding-block: 0.6rem;
+  border-bottom: 1px solid #cfdcea;
+}
+.khataPage dl > .khataTotal {
+  align-items: baseline;
+  margin-top: 0.4rem;
+  border-bottom: 0;
+  color: #17694b;
+  font-weight: 800;
+}
+.khataTotal dd {
+  font-size: clamp(2rem, 4.4vw, 3rem);
+  line-height: 1.3;
+}
+
+/* ── Roles ────────────────────────────────────────────── */
+.keys {
+  display: grid;
+  gap: 2.5rem;
+  margin-top: 3rem;
+}
+.keys li {
+  padding-top: 1.5rem;
+  border-top: 4px solid var(--text);
+}
+.keyIcon {
+  width: 2.25rem;
+  height: 2.25rem;
+  margin-bottom: 0.75rem;
+  color: var(--accent);
+}
+.keys h3 {
+  font-size: 2rem;
+  font-weight: 800;
+}
+.keyName {
+  color: var(--accent);
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+.keyName + p {
+  margin-top: 0.6rem;
+  color: var(--soft);
+}
+
+/* ── Closing ──────────────────────────────────────────── */
+.final {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: var(--chili);
+  color: var(--cream);
+  text-align: center;
+}
+.finalAlpona {
+  position: absolute;
+  z-index: -1;
+  left: 50%;
+  top: 50%;
+  width: 66rem;
+  margin: -33rem 0 0 -33rem;
+  color: rgb(255 226 170 / 0.15);
+  animation: turn 240s linear infinite;
+}
+.finalInner {
+  padding-block: clamp(5rem, 11vw, 9rem);
+}
+.finalInner h2 {
+  font-size: clamp(2.8rem, 7.5vw, 6rem);
+  font-weight: 800;
+  line-height: 1.2;
+  text-wrap: balance;
+}
+.finalInner p {
+  margin: 1rem 0 2.25rem;
+  font-size: 1.35rem;
+}
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem 2rem;
+  padding-block: 1.5rem;
+  border-top: 1px solid rgb(255 242 220 / 0.3);
+}
+
+@media (min-width: 720px) {
+  .chits,
+  .keys {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .chit:nth-child(1) {
+    transform: rotate(-1.6deg);
+  }
+  .chit:nth-child(2) {
+    transform: translateY(1rem) rotate(0.8deg);
+  }
+  .chit:nth-child(3) {
+    transform: rotate(-0.6deg);
+  }
+  .bento {
+    grid-template-columns: repeat(12, 1fr);
+  }
+  .cellPos,
+  .cellKitchen {
+    grid-column: span 6;
+    justify-content: space-between;
+  }
+  .cellRecipe,
+  .cellAudit,
+  .cellBangla {
+    grid-column: span 4;
+  }
+}
+@media (min-width: 1000px) {
+  .navLinks {
+    display: flex;
+  }
+  .navEnd {
+    margin-left: 0;
+  }
+  .heroGrid {
+    grid-template-columns: 1fr 1fr;
+    gap: 1.5rem;
+    min-height: min(40rem, 100vh - 11rem);
+  }
+  .day {
+    grid-template-columns: repeat(4, 1fr);
+    gap: 0;
+  }
+  .day li {
+    padding: 2rem 1.75rem 0 0;
+    border-left: 0;
+    border-top: 3px solid var(--accent);
+  }
+  .day li::before {
+    left: 0;
+    top: -0.72rem;
+  }
+  .profit {
+    grid-template-columns: 1fr 1.1fr;
+    gap: 5rem;
+  }
+}
+@media (max-width: 480px) {
+  .brand {
+    font-size: 1rem;
+  }
+  .nav {
+    gap: 0.5rem;
+  }
+  .navEnd {
+    gap: 0.2rem;
+  }
+  .demo {
+    grid-template-columns: 1fr;
+  }
+  .handi {
+    max-width: 18rem;
+    margin-inline: auto;
+  }
+  .ticketWrap {
+    order: 3;
+    margin-top: 1.5rem;
+  }
+  .demoControls {
+    order: 2;
+    margin-top: 0.5rem;
+  }
+  .demoButtons {
+    gap: 0.6rem;
+  }
+  .demoButtons > * {
+    padding-inline: 1.1rem;
+  }
+}
+@media (max-width: 359px) {
+  .nav .iconBtn {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :global(html):has(.page) {
+    scroll-behavior: smooth;
+  }
+}
+
+@keyframes turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@keyframes slide {
+  to {
+    transform: translateX(-50%);
+  }
+}
+@keyframes steam {
+  0%,
+  100% {
+    transform: translateY(6px);
+    opacity: 0.15;
+  }
+  50% {
+    transform: translateY(-6px);
+    opacity: 0.65;
+  }
+}
+@keyframes flicker {
+  from {
+    transform: scaleY(0.86);
+  }
+  to {
+    transform: scaleY(1.1) skewX(3deg);
+  }
+}
+@keyframes print {
+  from {
+    transform: translateY(-38%);
+  }
+}
+
+/* Sections settle in as they scroll into view; browsers without support just show them. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .day li,
+    .cell,
+    .keys li,
+    .khata {
+      animation: settle linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 30%;
+    }
+    @keyframes settle {
+      from {
+        opacity: 0.5;
+        translate: 0 2rem;
+      }
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .page *,
+  .page *::before {
+    animation: none !important;
+    transition: none !important;
+  }
+}

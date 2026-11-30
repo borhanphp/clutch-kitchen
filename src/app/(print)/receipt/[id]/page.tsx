@@ -4,14 +4,16 @@ import { prisma } from "@/lib/prisma";
 import { getSettings } from "@/lib/settings";
 import { enumLabel, makeFormatter } from "@/lib/format";
 import { PrintButton } from "./print-button";
+import { getT, titled } from "@/lib/i18n-server";
 
-export const metadata = { title: "Receipt" };
+export const generateMetadata = titled("Receipt");
 
 export default async function ReceiptPage({ params }: { params: Promise<{ id: string }> }) {
   await requireCapability("orders:view");
   const { id } = await params;
   const settings = await getSettings();
   const fmt = makeFormatter(settings);
+  const t = await getT();
   const order = await prisma.order.findUnique({
     where: { id },
     include: { items: true, payments: true, createdBy: { select: { name: true } } },
@@ -32,13 +34,13 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
 
         <div className="my-3 border-y border-dashed border-black py-2">
           <p className="flex justify-between">
-            <span>Order #{order.orderNumber}</span>
-            <span>{enumLabel(order.orderType)}</span>
+            <span>{t("Order #{n}", { n: order.orderNumber })}</span>
+            <span>{t(enumLabel(order.orderType))}</span>
           </p>
           <p>{fmt.dateTime(order.createdAt)}</p>
-          {order.tableNumber ? <p>Table {order.tableNumber}</p> : null}
-          <p>Served by {order.createdBy.name}</p>
-          {order.status === "VOIDED" ? <p className="mt-1 text-center font-bold">*** VOIDED ***</p> : null}
+          {order.tableNumber ? <p>{t("Table {n}", { n: order.tableNumber })}</p> : null}
+          <p>{t("Served by {name}", { name: order.createdBy.name })}</p>
+          {order.status === "VOIDED" ? <p className="mt-1 text-center font-bold">*** {t("VOIDED")} ***</p> : null}
         </div>
 
         <table className="w-full">
@@ -57,30 +59,30 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
         </table>
 
         <dl className="mt-3 space-y-0.5 border-t border-dashed border-black pt-2">
-          <Row label="Subtotal" value={fmt.money(Number(order.subtotal))} />
-          {Number(order.discount) > 0 ? <Row label="Discount" value={`-${fmt.money(Number(order.discount))}`} /> : null}
-          <Row label={`Tax (${+(settings.taxRate * 100).toFixed(3)}%)`} value={fmt.money(Number(order.tax))} />
-          {Number(order.tip) > 0 ? <Row label="Tip" value={fmt.money(Number(order.tip))} /> : null}
+          <Row label={t("Subtotal")} value={fmt.money(Number(order.subtotal))} />
+          {Number(order.discount) > 0 ? <Row label={t("Discount")} value={`-${fmt.money(Number(order.discount))}`} /> : null}
+          <Row label={t("Tax ({pct}%)", { pct: +(settings.taxRate * 100).toFixed(3) })} value={fmt.money(Number(order.tax))} />
+          {Number(order.tip) > 0 ? <Row label={t("Tip")} value={fmt.money(Number(order.tip))} /> : null}
           <div className="flex justify-between pt-1 text-[14px] font-bold">
-            <dt>TOTAL</dt>
+            <dt>{t("TOTAL")}</dt>
             <dd>{fmt.money(Number(order.total))}</dd>
           </div>
         </dl>
 
         <dl className="mt-2 space-y-0.5 border-t border-dashed border-black pt-2">
           {order.payments.map((p) => (
-            <Row key={p.id} label={enumLabel(p.method)} value={fmt.money(Number(p.amount))} />
+            <Row key={p.id} label={t(enumLabel(p.method))} value={fmt.money(Number(p.amount))} />
           ))}
           {order.amountTendered != null ? (
             <>
-              <Row label="Cash received" value={fmt.money(Number(order.amountTendered))} />
-              <Row label="Change" value={fmt.money(Number(order.changeDue ?? 0))} />
+              <Row label={t("Cash received")} value={fmt.money(Number(order.amountTendered))} />
+              <Row label={t("Change")} value={fmt.money(Number(order.changeDue ?? 0))} />
             </>
           ) : null}
         </dl>
 
         <footer className="mt-4 border-t border-dashed border-black pt-3 text-center">
-          <p>{settings.receiptFooter || "Thank you for dining with us!"}</p>
+          <p>{settings.receiptFooter || t("Thank you for dining with us!")}</p>
         </footer>
       </article>
     </div>

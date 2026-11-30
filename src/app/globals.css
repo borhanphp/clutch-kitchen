@@ -1,8 +1,8 @@
 @import "tailwindcss";
 
 @theme inline {
-  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --font-sans: var(--font-geist-sans), var(--font-bengali), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), var(--font-bengali), ui-monospace, monospace;
 }
 
 @theme {
@@ -10,6 +10,7 @@
   --color-surface: #ffffff;
   --color-sunken: #efece5;
   --color-ink: #1b1a17;
+  --color-on-ink: #ffffff; /* text on bg-ink surfaces (primary buttons, highlight cards) */
   --color-ink-2: #3a3731;
   --color-muted: #6f6a60;
   --color-faint: #9a9488;
@@ -29,6 +30,8 @@
   --color-warn-bg: #fdf1dc;
   --color-bad: #b42318;
   --color-bad-bg: #fdeceb;
+  --color-info: #1b5fae;
+  --color-info-bg: #e8f1fc;
 
   --color-chart-1: #257de0;
   --color-chart-2: #f47230;
@@ -43,8 +46,47 @@ html {
   color-scheme: light;
 }
 
+/* Dark theme: same tokens, warm charcoal palette. Set by the theme script on <html>. */
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --color-paper: #141311;
+  --color-surface: #1c1b18;
+  --color-sunken: #262420;
+  --color-ink: #f1eee7;
+  --color-on-ink: #16150f;
+  --color-ink-2: #d6d1c6;
+  --color-muted: #a39d91;
+  --color-faint: #7b766b;
+  --color-line: #2f2c27;
+  --color-line-strong: #423e36;
+
+  --color-ember-50: #2b1a10;
+  --color-ember-100: #4a2614;
+  --color-ember-200: #ffb48e;
+  --color-ember-500: #f0652b;
+  --color-ember-600: #ff8350;
+  --color-ember-700: #ffa47c;
+
+  --color-good: #4cc38a;
+  --color-good-bg: #12291c;
+  --color-warn: #f0b44c;
+  --color-warn-bg: #2e2410;
+  --color-bad: #ff7a6e;
+  --color-bad-bg: #351715;
+  --color-info: #7cb6ff;
+  --color-info-bg: #14243a;
+
+  --color-chart-1: #4f9cf2;
+  --color-chart-2: #f68b52;
+  --color-chart-grid: #2a2823;
+
+  --shadow-card: 0 1px 0 rgba(0, 0, 0, 0.3), 0 1px 2px rgba(0, 0, 0, 0.25);
+  --shadow-pop: 0 12px 32px -8px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
 body {
   background: var(--color-paper);
+  transition: background-color 150ms ease;
   color: var(--color-ink);
   font-family: var(--font-sans);
   font-feature-settings: "ss01", "cv11";

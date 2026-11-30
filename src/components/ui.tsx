@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { LucideIcon } from "lucide-react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/format";
+import type { T } from "@/lib/i18n";
 
 export function Card({
   children,
@@ -78,10 +79,10 @@ type Variant = "primary" | "accent" | "secondary" | "danger" | "ghost";
 type Size = "sm" | "md" | "lg";
 
 const variants: Record<Variant, string> = {
-  primary: "bg-ink text-white hover:bg-ink-2 shadow-sm",
+  primary: "bg-ink text-on-ink hover:bg-ink-2 shadow-sm",
   accent: "bg-ember-500 text-white hover:bg-ember-600 shadow-sm",
   secondary: "border border-line-strong bg-surface text-ink hover:bg-sunken",
-  danger: "bg-bad text-white hover:bg-[#93190f] shadow-sm",
+  danger: "bg-bad text-on-ink hover:brightness-90 shadow-sm",
   ghost: "text-ink-2 hover:bg-sunken",
 };
 const sizes: Record<Size, string> = {
@@ -199,7 +200,7 @@ const tones: Record<Tone, string> = {
   warn: "bg-warn-bg text-warn",
   bad: "bg-bad-bg text-bad",
   accent: "bg-ember-50 text-ember-700",
-  info: "bg-[#e8f1fc] text-[#1b5fae]",
+  info: "bg-info-bg text-info",
 };
 
 export function Badge({
@@ -269,20 +270,20 @@ export function Stat({
     <div
       className={cn(
         "rounded-card border p-4 shadow-card",
-        emphasis ? "border-ink bg-ink text-white" : "border-line bg-surface",
+        emphasis ? "border-ink bg-ink text-on-ink" : "border-line bg-surface",
       )}
     >
       <div className="flex items-center justify-between">
-        <p className={cn("text-[13px] font-medium", emphasis ? "text-white/70" : "text-muted")}>
+        <p className={cn("text-[13px] font-medium", emphasis ? "text-on-ink/70" : "text-muted")}>
           {label}
         </p>
         {Icon ? (
-          <Icon className={cn("size-4", emphasis ? "text-ember-200" : "text-faint")} aria-hidden />
+          <Icon className={cn("size-4", emphasis ? "text-ember-500" : "text-faint")} aria-hidden />
         ) : null}
       </div>
       <p className="num mt-2 text-[24px] font-semibold leading-none tracking-tight">{value}</p>
       {sub ? (
-        <p className={cn("mt-2 text-xs", emphasis ? "text-white/60" : "text-muted")}>{sub}</p>
+        <p className={cn("mt-2 text-xs", emphasis ? "text-on-ink/60" : "text-muted")}>{sub}</p>
       ) : null}
     </div>
   );
@@ -308,30 +309,32 @@ export function Pagination({
   pageCount,
   hrefFor,
   total,
-  noun = "results",
+  noun,
+  t,
 }: {
   page: number;
   pageCount: number;
   hrefFor: (page: number) => string;
   total: number;
   noun?: string;
+  t: T;
 }) {
   if (total === 0) return null;
   return (
     <div className="mt-4 flex items-center justify-between text-sm text-muted">
       <p>
-        <span className="num text-ink">{total}</span> {noun} · page{" "}
-        <span className="num">{page}</span> of <span className="num">{Math.max(pageCount, 1)}</span>
+        <span className="num text-ink">{total}</span> {noun ?? t("results")} ·{" "}
+        {t("page {page} of {pages}", { page, pages: Math.max(pageCount, 1) })}
       </p>
       <div className="flex gap-2">
         {page > 1 ? (
           <ButtonLink href={hrefFor(page - 1)} size="sm" icon={ChevronLeft}>
-            Prev
+            {t("Prev")}
           </ButtonLink>
         ) : null}
         {page < pageCount ? (
           <ButtonLink href={hrefFor(page + 1)} size="sm">
-            Next <ChevronRight className="size-4" aria-hidden />
+            {t("Next")} <ChevronRight className="size-4" aria-hidden />
           </ButtonLink>
         ) : null}
       </div>

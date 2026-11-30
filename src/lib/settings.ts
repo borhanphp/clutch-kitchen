@@ -2,6 +2,7 @@ import { cache } from "react";
 import type { StockDeductionMode } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { isValidTimeZone } from "@/lib/dates";
+import { isLang, type Lang } from "@/lib/i18n";
 
 export type AppSettings = {
   restaurantName: string;
@@ -14,6 +15,7 @@ export type AppSettings = {
   receiptFooter: string | null;
   allowNegativeStock: boolean;
   stockDeductionMode: StockDeductionMode;
+  language: Lang;
 };
 
 function defaultTimezone() {
@@ -45,5 +47,6 @@ export const getSettings = cache(async (): Promise<AppSettings> => {
     receiptFooter: row.receiptFooter,
     allowNegativeStock: row.allowNegativeStock,
     stockDeductionMode: row.stockDeductionMode,
+    language: isLang(row.language) ? row.language : "en",
   };
 });

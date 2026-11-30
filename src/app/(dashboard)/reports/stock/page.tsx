@@ -6,8 +6,9 @@ import { getStockReport } from "@/lib/stock-report";
 import { cn, makeFormatter } from "@/lib/format";
 import { Badge, ButtonLink, PageHeader, Stat, TableWrap, tbodyRow, td, th, theadRow } from "@/components/ui";
 import { RangePicker } from "@/components/range-picker";
+import { getT, titled } from "@/lib/i18n-server";
 
-export const metadata = { title: "Stock report" };
+export const generateMetadata = titled("Stock report");
 
 export default async function StockReportPage({
   searchParams,
@@ -18,6 +19,7 @@ export default async function StockReportPage({
   const sp = await searchParams;
   const settings = await getSettings();
   const fmt = makeFormatter(settings);
+  const t = await getT();
 
   let range: ResolvedRange;
   let rangeError: string | null = null;
@@ -41,58 +43,58 @@ export default async function StockReportPage({
     <div>
       <PageHeader
         eyebrow={rangeLabel}
-        title="Stock report"
-        description="Opening + purchased − used − waste ± adjustments = closing. Quantities are in each item's own unit."
+        title={t("Stock report")}
+        description={t("Opening + purchased − used − waste ± adjustments = closing. Quantities are in each item's own unit.")}
         actions={
           <>
             <ButtonLink href={`/reports?${qs}`} icon={BarChart3}>
-              Sales & profit
+              {t("Sales & profit")}
             </ButtonLink>
             <ButtonLink href={`/api/reports/export?type=stock&${qs}`} icon={Download}>
-              Export CSV
+              {t("Export CSV")}
             </ButtonLink>
           </>
         }
       />
 
-      <RangePicker basePath="/reports/stock" range={range} />
+      <RangePicker basePath="/reports/stock" range={range} t={t} />
 
       {rangeError ? (
         <p className="mb-4 flex items-center gap-2 rounded-lg bg-warn-bg px-3 py-2 text-sm text-warn">
-          <AlertTriangle className="size-4" aria-hidden /> {rangeError}. Showing today instead.
+          <AlertTriangle className="size-4" aria-hidden /> {t(rangeError)}. {t("Showing today instead.")}
         </p>
       ) : null}
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat emphasis label="Stock value at close" value={fmt.money(report.totals.closingValue)} sub={report.totals.lowCount ? `${report.totals.lowCount} item(s) at or below reorder level` : "Nothing below reorder level"} />
-        <Stat label="Purchased" value={fmt.money(report.totals.purchasedValue)} sub="At current unit cost" />
-        <Stat label="Used (POS + manual)" value={fmt.money(report.totals.usedValue)} sub="At current unit cost" />
-        <Stat label="Waste" value={fmt.money(report.totals.wasteValue)} sub="At current unit cost" />
+        <Stat emphasis label={t("Stock value at close")} value={fmt.money(report.totals.closingValue)} sub={report.totals.lowCount ? t("{n} item(s) at or below reorder level", { n: report.totals.lowCount }) : t("Nothing below reorder level")} />
+        <Stat label={t("Purchased")} value={fmt.money(report.totals.purchasedValue)} sub={t("At current unit cost")} />
+        <Stat label={t("Used (POS + manual)")} value={fmt.money(report.totals.usedValue)} sub={t("At current unit cost")} />
+        <Stat label={t("Waste")} value={fmt.money(report.totals.wasteValue)} sub={t("At current unit cost")} />
       </div>
 
       <p className="mt-4 text-[13px] text-muted">
         {posMode
-          ? "Stock is deducted automatically on each POS sale. Manual usage is for items not sold through the POS."
-          : "Manual counting is on: POS sales do not deduct stock, only manual usage entries do."}
+          ? t("Stock is deducted automatically on each POS sale. Manual usage is for items not sold through the POS.")
+          : t("Manual counting is on: POS sales do not deduct stock, only manual usage entries do.")}
       </p>
 
       <div className="mt-3">
         {report.rows.length === 0 ? (
-          <p className="rounded-card border border-dashed border-line-strong py-8 text-center text-sm text-muted">No stock items yet.</p>
+          <p className="rounded-card border border-dashed border-line-strong py-8 text-center text-sm text-muted">{t("No stock items yet.")}</p>
         ) : (
           <TableWrap>
             <thead>
               <tr className={theadRow}>
-                <th className={th}>Item</th>
-                <th className={`${th} text-right`}>Opening</th>
-                <th className={`${th} text-right`}>Purchased</th>
-                <th className={`${th} text-right`}>POS sales</th>
-                <th className={`${th} text-right`}>Manual usage</th>
-                <th className={`${th} text-right`}>Void returns</th>
-                <th className={`${th} text-right`}>Waste</th>
-                <th className={`${th} text-right`}>Adjusted</th>
-                <th className={`${th} text-right`}>Closing</th>
-                <th className={`${th} text-right`}>Value</th>
+                <th className={th}>{t("Item")}</th>
+                <th className={`${th} text-right`}>{t("Opening")}</th>
+                <th className={`${th} text-right`}>{t("Purchased")}</th>
+                <th className={`${th} text-right`}>{t("POS sales")}</th>
+                <th className={`${th} text-right`}>{t("Manual usage")}</th>
+                <th className={`${th} text-right`}>{t("Void returns")}</th>
+                <th className={`${th} text-right`}>{t("Waste")}</th>
+                <th className={`${th} text-right`}>{t("Adjusted")}</th>
+                <th className={`${th} text-right`}>{t("Closing")}</th>
+                <th className={`${th} text-right`}>{t("Value")}</th>
               </tr>
             </thead>
             <tbody>
@@ -104,7 +106,7 @@ export default async function StockReportPage({
                       <p className="font-medium">{r.name}</p>
                       <p className="text-[12px] text-muted">
                         {r.unit}
-                        {r.archived ? " · archived" : ""}
+                        {r.archived ? ` · ${t("archived")}` : ""}
                       </p>
                     </td>
                     <td className={`${td} num text-right`}>{qty(r.opening)}</td>
@@ -118,7 +120,7 @@ export default async function StockReportPage({
                       {qty(r.closing)} <span className="font-normal text-muted">{r.unit}</span>
                       {low ? (
                         <Badge tone={r.closing <= 0 ? "bad" : "warn"} className="ml-2">
-                          {r.closing <= 0 ? "Out" : "Low"}
+                          {r.closing <= 0 ? t("Out") : t("Low")}
                         </Badge>
                       ) : null}
                     </td>
@@ -132,18 +134,18 @@ export default async function StockReportPage({
       </div>
 
       <div className="mt-6">
-        <h2 className="mb-1 text-[15px] font-semibold tracking-tight">Menu items that used stock</h2>
-        <p className="mb-3 text-[13px] text-muted">{posMode ? "Menu items with a recipe: quantity sold on the POS and quantity entered on Manual usage." : "Menu items with a recipe. Only manual usage deducts stock; POS sales are shown for comparison."}</p>
+        <h2 className="mb-1 text-[15px] font-semibold tracking-tight">{t("Menu items that used stock")}</h2>
+        <p className="mb-3 text-[13px] text-muted">{posMode ? t("Menu items with a recipe: quantity sold on the POS and quantity entered on Manual usage.") : t("Menu items with a recipe. Only manual usage deducts stock; POS sales are shown for comparison.")}</p>
         {report.menuItems.length === 0 ? (
-          <p className="rounded-card border border-dashed border-line-strong py-8 text-center text-sm text-muted">Nothing used in this period.</p>
+          <p className="rounded-card border border-dashed border-line-strong py-8 text-center text-sm text-muted">{t("Nothing used in this period.")}</p>
         ) : (
           <TableWrap>
             <thead>
               <tr className={theadRow}>
-                <th className={th}>Menu item</th>
-                <th className={`${th} text-right`}>Sold on POS</th>
-                <th className={`${th} text-right`}>Entered manually</th>
-                {posMode ? <th className={`${th} text-right`}>Total</th> : null}
+                <th className={th}>{t("Menu item")}</th>
+                <th className={`${th} text-right`}>{t("Sold on POS")}</th>
+                <th className={`${th} text-right`}>{t("Entered manually")}</th>
+                {posMode ? <th className={`${th} text-right`}>{t("Total")}</th> : null}
               </tr>
             </thead>
             <tbody>

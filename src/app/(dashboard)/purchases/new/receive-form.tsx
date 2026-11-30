@@ -7,6 +7,7 @@ import { useApp } from "@/components/app-context";
 import { useToast } from "@/components/toast";
 import { Button, ButtonLink, Card, EmptyState, Field, Input, PageHeader, Select } from "@/components/ui";
 import { api } from "@/lib/client-api";
+import { useT } from "@/components/i18n-provider";
 
 type Stock = { id: string; name: string; unit: string; unitCost: number; quantity: number; supplierId: string | null };
 type Line = { key: number; inventoryItemId: string; quantity: string; unitCost: string };
@@ -17,6 +18,7 @@ export function ReceiveForm({ inventory, suppliers }: { inventory: Stock[]; supp
   const router = useRouter();
   const toast = useToast();
   const { fmt } = useApp();
+  const t = useT();
   const [supplierId, setSupplierId] = useState("");
   const [reference, setReference] = useState("");
   const [note, setNote] = useState("");
@@ -54,13 +56,13 @@ export function ReceiveForm({ inventory, suppliers }: { inventory: Stock[]; supp
     });
     setBusy(false);
     if (!res.ok) return toast.error(res.error);
-    toast.success(`Delivery received · ${fmt.money(total)}`);
+    toast.success(t("Delivery received · {amount}", { amount: fmt.money(total) }));
     router.push("/purchases");
     router.refresh();
   }
 
   if (!inventory.length) {
-    return <EmptyState title="No stock items" description="Create stock items on the Inventory page first." action={<ButtonLink href="/inventory">Go to inventory</ButtonLink>} />;
+    return <EmptyState title={t("No stock items")} description={t("Create stock items on the Inventory page first.")} action={<ButtonLink href="/inventory">{t("Go to inventory")}</ButtonLink>} />;
   }
 
   const supplierHasItems = supplierId && inventory.some((i) => i.supplierId === supplierId && !used.has(i.id));
@@ -68,15 +70,15 @@ export function ReceiveForm({ inventory, suppliers }: { inventory: Stock[]; supp
   return (
     <form onSubmit={submit} className="max-w-4xl">
       <ButtonLink href="/purchases" variant="ghost" size="sm" icon={ArrowLeft} className="-ml-2 mb-3">
-        Deliveries
+        {t("Deliveries")}
       </ButtonLink>
-      <PageHeader title="Receive delivery" description="Adds stock and records what you paid per unit." />
+      <PageHeader title={t("Receive delivery")} description={t("Adds stock and records what you paid per unit.")} />
 
       <Card>
         <div className="grid gap-3 sm:grid-cols-3">
-          <Field label="Supplier">
+          <Field label={t("Supplier")}>
             <Select value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
-              <option value="">No supplier</option>
+              <option value="">{t("No supplier")}</option>
               {suppliers.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name}
@@ -84,10 +86,10 @@ export function ReceiveForm({ inventory, suppliers }: { inventory: Stock[]; supp
               ))}
             </Select>
           </Field>
-          <Field label="Invoice / reference">
+          <Field label={t("Invoice / reference")}>
             <Input value={reference} onChange={(e) => setReference(e.target.value)} maxLength={60} placeholder="INV-1042" />
           </Field>
-          <Field label="Note">
+          <Field label={t("Note")}>
             <Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} />
           </Field>
         </div>
@@ -95,28 +97,28 @@ export function ReceiveForm({ inventory, suppliers }: { inventory: Stock[]; supp
 
       <Card className="mt-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-[15px] font-semibold">Lines</h2>
+          <h2 className="text-[15px] font-semibold">{t("Lines")}</h2>
           <div className="flex gap-2">
             {supplierHasItems ? (
               <Button type="button" size="sm" variant="ghost" onClick={() => addSupplierItems(supplierId)}>
-                Add this supplier&apos;s items
+                {t("Add this supplier's items")}
               </Button>
             ) : null}
             <Button type="button" size="sm" variant="secondary" icon={Plus} onClick={() => addLine()} disabled={used.size === inventory.length}>
-              Line
+              {t("Line")}
             </Button>
           </div>
         </div>
 
         {lines.length === 0 ? (
-          <p className="rounded-lg border border-dashed border-line-strong py-8 text-center text-sm text-muted">Add the items in this delivery.</p>
+          <p className="rounded-lg border border-dashed border-line-strong py-8 text-center text-sm text-muted">{t("Add the items in this delivery.")}</p>
         ) : (
           <div className="space-y-2">
             <div className="hidden grid-cols-[1fr_140px_140px_110px_32px] gap-2 px-1 text-[12px] font-medium text-muted sm:grid">
-              <span>Item</span>
-              <span>Quantity</span>
-              <span>Unit cost</span>
-              <span className="text-right">Line total</span>
+              <span>{t("Item")}</span>
+              <span>{t("Quantity")}</span>
+              <span>{t("Unit cost")}</span>
+              <span className="text-right">{t("Line total")}</span>
               <span />
             </div>
             {lines.map((l) => {
@@ -127,7 +129,7 @@ export function ReceiveForm({ inventory, suppliers }: { inventory: Stock[]; supp
                   <Select
                     className="col-span-2 sm:col-span-1"
                     value={l.inventoryItemId}
-                    aria-label="Item"
+                    aria-label={t("Item")}
                     onChange={(e) => {
                       const next = byId.get(e.target.value);
                       setLines(lines.map((x) => (x.key === l.key ? { ...x, inventoryItemId: e.target.value, unitCost: next ? String(next.unitCost) : x.unitCost } : x)));
@@ -137,20 +139,20 @@ export function ReceiveForm({ inventory, suppliers }: { inventory: Stock[]; supp
                       .filter((i) => i.id === l.inventoryItemId || !used.has(i.id))
                       .map((i) => (
                         <option key={i.id} value={i.id}>
-                          {i.name} ({fmt.number(i.quantity, 2)} {i.unit} on hand)
+                          {i.name} ({t("{qty} on hand", { qty: `${fmt.number(i.quantity, 2)} ${i.unit}` })})
                         </option>
                       ))}
                   </Select>
                   <div className="relative">
-                    <Input type="number" step="any" min="0" placeholder="Qty" aria-label="Quantity" value={l.quantity} onChange={(e) => setLines(lines.map((x) => (x.key === l.key ? { ...x, quantity: e.target.value } : x)))} className="pr-10" />
+                    <Input type="number" step="any" min="0" placeholder={t("Qty")} aria-label={t("Quantity")} value={l.quantity} onChange={(e) => setLines(lines.map((x) => (x.key === l.key ? { ...x, quantity: e.target.value } : x)))} className="pr-10" />
                     <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[12px] text-faint">{item?.unit}</span>
                   </div>
                   <div>
-                    <Input type="number" step="any" min="0" aria-label="Unit cost" value={l.unitCost} onChange={(e) => setLines(lines.map((x) => (x.key === l.key ? { ...x, unitCost: e.target.value } : x)))} />
-                    {changed ? <p className="mt-0.5 text-[11.5px] text-warn">was {fmt.money(item.unitCost)}</p> : null}
+                    <Input type="number" step="any" min="0" aria-label={t("Unit cost")} value={l.unitCost} onChange={(e) => setLines(lines.map((x) => (x.key === l.key ? { ...x, unitCost: e.target.value } : x)))} />
+                    {changed ? <p className="mt-0.5 text-[11.5px] text-warn">{t("was {amount}", { amount: fmt.money(item.unitCost) })}</p> : null}
                   </div>
                   <p className="num self-center text-right text-sm">{fmt.money((Number(l.quantity) || 0) * (Number(l.unitCost) || 0))}</p>
-                  <button type="button" onClick={() => setLines(lines.filter((x) => x.key !== l.key))} className="grid h-9 place-items-center text-faint hover:text-bad" aria-label="Remove line">
+                  <button type="button" onClick={() => setLines(lines.filter((x) => x.key !== l.key))} className="grid h-9 place-items-center text-faint hover:text-bad" aria-label={t("Remove line")}>
                     <X className="size-4" />
                   </button>
                 </div>
@@ -162,20 +164,20 @@ export function ReceiveForm({ inventory, suppliers }: { inventory: Stock[]; supp
         <div className="mt-4 flex flex-col gap-3 border-t border-line pt-4 sm:flex-row sm:items-center sm:justify-between">
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={updateCost} onChange={(e) => setUpdateCost(e.target.checked)} className="size-4 accent-ink" />
-            Update unit costs (weighted average)
+            {t("Update unit costs (weighted average)")}
           </label>
           <div className="flex items-center gap-4">
             <p className="text-sm text-muted">
-              Total <span className="num ml-1 text-lg font-semibold text-ink">{fmt.money(total)}</span>
+              {t("Total")} <span className="num ml-1 text-lg font-semibold text-ink">{fmt.money(total)}</span>
             </p>
             <Button type="submit" disabled={busy || invalid}>
-              {busy ? "Receiving…" : "Receive stock"}
+              {busy ? t("Receiving…") : t("Receive stock")}
             </Button>
           </div>
         </div>
       </Card>
       <p className="mt-3 text-[12.5px] text-muted">
-        Deliveries are stock (an asset), not an expense. Their cost reaches your P&amp;L as COGS when the ingredients are sold, or as waste.
+        {t("Deliveries are stock (an asset), not an expense. Their cost reaches your P&L as COGS when the ingredients are sold, or as waste.")}
       </p>
     </form>
   );

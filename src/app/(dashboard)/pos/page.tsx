@@ -1,8 +1,9 @@
 import { requireCapability } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { PosClient } from "./pos-client";
+import { titled } from "@/lib/i18n-server";
 
-export const metadata = { title: "Point of sale" };
+export const generateMetadata = titled("Point of sale");
 
 export default async function PosPage() {
   await requireCapability("pos");

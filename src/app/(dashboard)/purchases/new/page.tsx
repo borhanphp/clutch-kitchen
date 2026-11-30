@@ -1,8 +1,9 @@
 import { requireCapability } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { ReceiveForm } from "./receive-form";
+import { titled } from "@/lib/i18n-server";
 
-export const metadata = { title: "Receive delivery" };
+export const generateMetadata = titled("Receive delivery");
 
 export default async function NewPurchasePage() {
   await requireCapability("inventory:edit");

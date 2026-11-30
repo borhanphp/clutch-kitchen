@@ -2,6 +2,7 @@ import { ArrowRight, CalendarRange } from "lucide-react";
 import { Button, Segmented } from "@/components/ui";
 import { cn } from "@/lib/format";
 import type { ResolvedRange } from "@/lib/dates";
+import type { T } from "@/lib/i18n";
 
 const PERIODS = [
   { id: "today", label: "Today" },
@@ -12,11 +13,11 @@ const PERIODS = [
 ];
 
 // Preset periods plus a custom from/to form; submits as query params to `basePath`.
-export function RangePicker({ basePath, range }: { basePath: string; range: ResolvedRange }) {
+export function RangePicker({ basePath, range, t }: { basePath: string; range: ResolvedRange; t: T }) {
   return (
     <div className="mb-5 flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
       <div className="overflow-x-auto">
-        <Segmented active={range.period} items={PERIODS.map((p) => ({ ...p, href: `${basePath}?period=${p.id}` }))} />
+        <Segmented active={range.period} items={PERIODS.map((p) => ({ ...p, label: t(p.label), href: `${basePath}?period=${p.id}` }))} />
       </div>
       <form action={basePath} className="flex flex-wrap items-center gap-2">
         <input type="hidden" name="period" value="custom" />
@@ -31,7 +32,7 @@ export function RangePicker({ basePath, range }: { basePath: string; range: Reso
             type="date"
             name="from"
             required
-            aria-label="From date"
+            aria-label={t("From date")}
             defaultValue={range.fromYmd}
             max={range.toYmd}
             className="num h-full w-33 bg-transparent px-2 text-[13px] text-ink outline-none"
@@ -41,13 +42,13 @@ export function RangePicker({ basePath, range }: { basePath: string; range: Reso
             type="date"
             name="to"
             required
-            aria-label="To date"
+            aria-label={t("To date")}
             defaultValue={range.toYmd}
             className="num h-full w-33 bg-transparent px-2 text-[13px] text-ink outline-none"
           />
         </div>
         <Button type="submit" variant={range.period === "custom" ? "primary" : "secondary"}>
-          Apply range
+          {t("Apply range")}
         </Button>
       </form>
     </div>

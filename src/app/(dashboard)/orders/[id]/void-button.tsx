@@ -7,6 +7,7 @@ import { Modal } from "@/components/modal";
 import { Button, Field, TextArea } from "@/components/ui";
 import { useToast } from "@/components/toast";
 import { api } from "@/lib/client-api";
+import { useT } from "@/components/i18n-provider";
 
 export function VoidOrderButton({
   orderId,
@@ -19,6 +20,7 @@ export function VoidOrderButton({
 }) {
   const router = useRouter();
   const toast = useToast();
+  const t = useT();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [restock, setRestock] = useState(true);
@@ -29,7 +31,7 @@ export function VoidOrderButton({
     const res = await api(`/api/orders/${orderId}/void`, { body: { reason, restock } });
     setBusy(false);
     if (!res.ok) return toast.error(res.error);
-    toast.success(`Order #${orderNumber} voided`);
+    toast.success(t("Order #{n} voided", { n: orderNumber }));
     setOpen(false);
     router.refresh();
   }
@@ -37,30 +39,30 @@ export function VoidOrderButton({
   return (
     <>
       <Button variant="danger" icon={Ban} onClick={() => setOpen(true)}>
-        Void / refund
+        {t("Void / refund")}
       </Button>
       <Modal
         open={open}
         onClose={() => setOpen(false)}
-        title={`Void order #${orderNumber}`}
-        description="The order is kept for records but removed from sales totals."
+        title={t("Void order #{n}", { n: orderNumber })}
+        description={t("The order is kept for records but removed from sales totals.")}
         footer={
           <>
             <Button variant="secondary" onClick={() => setOpen(false)}>
-              Cancel
+              {t("Cancel")}
             </Button>
             <Button variant="danger" disabled={busy || reason.trim().length < 3} onClick={submit}>
-              {busy ? "Voiding…" : "Void order"}
+              {busy ? t("Voiding…") : t("Void order")}
             </Button>
           </>
         }
       >
-        <Field label="Reason" hint="Required. Shown in the audit log.">
+        <Field label={t("Reason")} hint={t("Required. Shown in the audit log.")}>
           <TextArea
             rows={3}
             value={reason}
             onChange={(e) => setReason(e.target.value)}
-            placeholder="e.g. Customer refund — cold food"
+            placeholder={t("e.g. Customer refund — cold food")}
             maxLength={300}
           />
         </Field>
@@ -73,9 +75,9 @@ export function VoidOrderButton({
               className="mt-0.5 size-4 accent-ink"
             />
             <span>
-              Return ingredients to stock
+              {t("Return ingredients to stock")}
               <span className="block text-[12.5px] text-muted">
-                Untick if the food was already made and thrown away.
+                {t("Untick if the food was already made and thrown away.")}
               </span>
             </span>
           </label>

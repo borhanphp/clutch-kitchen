@@ -3,8 +3,9 @@ import { prisma } from "@/lib/prisma";
 import { can } from "@/lib/permissions";
 import { getSettings } from "@/lib/settings";
 import { ManualUsageClient } from "./manual-usage-client";
+import { titled } from "@/lib/i18n-server";
 
-export const metadata = { title: "Manual usage" };
+export const generateMetadata = titled("Manual usage");
 
 export default async function ManualUsagePage() {
   const session = await requireCapability("inventory:usage");
