@@ -170,6 +170,8 @@ export const bn: Record<string, string> = {
   "Signing in…": "সাইন ইন হচ্ছে…",
   "Use the account your manager set up for you.": "ম্যানেজার আপনার জন্য যে অ্যাকাউন্ট তৈরি করেছেন সেটি ব্যবহার করুন।",
   "That email and password don't match.": "ইমেইল ও পাসওয়ার্ড মেলেনি।",
+  "Show password": "পাসওয়ার্ড দেখান",
+  "Hide password": "পাসওয়ার্ড লুকান",
   "Development demo accounts · password": "ডেমো অ্যাকাউন্ট (ডেভেলপমেন্ট) · পাসওয়ার্ড",
   "Run the pass, not the paperwork.": "কাগজপত্র নয়, রান্নাঘর সামলান।",
   "Ring up orders, fire tickets to the kitchen, track every gram of stock and see real profit by the end of service.":

@@ -4,7 +4,7 @@ import { FormEvent, useState } from "react";
 import { signIn } from "next-auth/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, ArrowRight, ChefHat } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChefHat, Eye, EyeOff } from "lucide-react";
 import { Button, Field, Input } from "@/components/ui";
 import { useT } from "@/components/i18n-provider";
 
@@ -19,6 +19,7 @@ export function LoginForm({ callbackUrl, showDemo }: { callbackUrl: string; show
   const t = useT();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -67,15 +68,27 @@ export function LoginForm({ callbackUrl, showDemo }: { callbackUrl: string; show
           />
         </Field>
         <Field label={t("Password")} htmlFor="password">
-          <Input
-            id="password"
-            type="password"
-            required
-            autoComplete="current-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className="h-11"
-          />
+          <div className="relative">
+            <Input
+              id="password"
+              type={showPassword ? "text" : "password"}
+              required
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="h-11 pr-11"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((v) => !v)}
+              aria-label={showPassword ? t("Hide password") : t("Show password")}
+              aria-pressed={showPassword}
+              title={showPassword ? t("Hide password") : t("Show password")}
+              className="absolute inset-y-0 right-0 grid w-11 place-items-center rounded-r-lg text-muted hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ember-500"
+            >
+              {showPassword ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
+            </button>
+          </div>
         </Field>
         {error ? (
           <p role="alert" className="rounded-lg bg-bad-bg px-3 py-2 text-sm text-bad">
