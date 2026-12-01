@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { Geist, Geist_Mono, Noto_Sans_Bengali } from "next/font/google";
 import { Providers } from "@/components/providers";
 import { getSettings } from "@/lib/settings";
+import { getSession } from "@/lib/session";
 import { themeScript } from "@/lib/theme";
 import "./globals.css";
 
@@ -18,6 +19,9 @@ export const metadata: Metadata = {
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   await connection(); // the language lives in the database, so nothing is prerendered at build time
+  // Start the session lookup now so it runs alongside the settings query instead of after it.
+  // Errors are handled by whoever awaits it (the dashboard layout); this only silences the preload.
+  getSession().catch(() => {});
   // The public landing page must load even when the database does not.
   const language = await getSettings().then((s) => s.language, () => "en" as const);
   return (

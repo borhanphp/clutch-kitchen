@@ -6,6 +6,7 @@ import { ApiError, parseBody, route } from "@/lib/api";
 import { audit } from "@/lib/audit";
 import { canManageUser } from "@/lib/permissions";
 import { assertOwnerRemains, PASSWORD_MIN, userSelect } from "@/lib/staff";
+import { forgetUser } from "@/lib/user-cache";
 
 const schema = z.object({
   name: z.string().trim().min(1).max(80).optional(),
@@ -53,6 +54,7 @@ export const PATCH = route<{ id: string }>("staff", async ({ req, params, sessio
       },
       select: userSelect,
     });
+    forgetUser(user.id);
 
     const changes: string[] = [];
     if (body.role && body.role !== target.role) changes.push(`role ${target.role} → ${body.role}`);
@@ -98,6 +100,7 @@ export const DELETE = route<{ id: string }>("staff", async ({ params, session })
     if (target.role === "OWNER") await assertOwnerRemains(tx, target.id);
 
     await tx.user.delete({ where: { id: target.id } });
+    forgetUser(target.id);
     await audit(
       {
         userId: actor.id,

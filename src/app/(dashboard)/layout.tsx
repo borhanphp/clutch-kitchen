@@ -4,8 +4,7 @@ import { requireSession } from "@/lib/session";
 import { getSettings } from "@/lib/settings";
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
-  const session = await requireSession();
-  const settings = await getSettings();
+  const [session, settings] = await Promise.all([requireSession(), getSettings()]);
 
   return (
     <AppProvider

@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { parseBody, route } from "@/lib/api";
 import { audit } from "@/lib/audit";
 import { isValidTimeZone } from "@/lib/dates";
-import { getSettings } from "@/lib/settings";
+import { forgetSettings, getSettings } from "@/lib/settings";
 import { isLang } from "@/lib/i18n";
 
 const validCurrency = (c: string) => {
@@ -52,6 +52,7 @@ export const PATCH = route("settings", async ({ req, session }) => {
   const body = await parseBody(req, schema);
   await getSettings();
   const updated = await prisma.setting.update({ where: { id: "default" }, data: body });
+  forgetSettings();
   await audit({
     userId: session.user.id,
     action: "settings.update",

@@ -33,7 +33,8 @@ export default async function DashboardPage() {
   const [report, inventory, recentOrders, kitchenQueue] = await Promise.all([
     getReport(range, settings.timezone, { includeProfit: full }),
     prisma.inventoryItem.findMany({
-      where: { archived: false },
+      // Only items at or below their reorder level; the database filters instead of sending every item.
+      where: { archived: false, quantity: { lte: prisma.inventoryItem.fields.reorderLevel } },
       select: { id: true, name: true, quantity: true, reorderLevel: true, unit: true },
       orderBy: { name: "asc" },
     }),
@@ -47,9 +48,7 @@ export default async function DashboardPage() {
     }),
   ]);
 
-  const lowStock = inventory
-    .filter((i) => Number(i.quantity) <= Number(i.reorderLevel))
-    .sort((a, b) => Number(a.quantity) / (Number(a.reorderLevel) || 1) - Number(b.quantity) / (Number(b.reorderLevel) || 1));
+  const lowStock = inventory.sort((a, b) => Number(a.quantity) / (Number(a.reorderLevel) || 1) - Number(b.quantity) / (Number(b.reorderLevel) || 1));
 
   const firstName = session.user.name.split(" ")[0];
   const s = report.sales;

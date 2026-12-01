@@ -3,6 +3,7 @@ import CredentialsProvider from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { clearFailures, isLimited, recordFailure } from "@/lib/rate-limit";
+import { getFreshUser } from "@/lib/user-cache";
 import type { Role } from "@prisma/client";
 
 declare module "next-auth" {
@@ -82,10 +83,7 @@ export const authOptions: NextAuthOptions = {
       }
       // Re-read role and status so demotions and deactivations apply immediately.
       if (token.id) {
-        const fresh = await prisma.user.findUnique({
-          where: { id: token.id },
-          select: { role: true, active: true, name: true, email: true },
-        });
+        const fresh = await getFreshUser(token.id);
         token.active = Boolean(fresh?.active);
         if (fresh) {
           token.role = fresh.role;

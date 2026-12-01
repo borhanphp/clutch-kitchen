@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { ApiError, parseBody, route } from "@/lib/api";
 import { audit } from "@/lib/audit";
 import { PASSWORD_MIN, userSelect } from "@/lib/staff";
+import { forgetUser } from "@/lib/user-cache";
 
 const schema = z
   .object({
@@ -35,6 +36,7 @@ export const PATCH = route(null, async ({ req, session }) => {
     data: { name: body.name, passwordHash },
     select: userSelect,
   });
+  forgetUser(user.id);
   if (passwordHash) {
     await audit({
       userId: user.id,

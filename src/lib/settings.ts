@@ -1,5 +1,5 @@
 import { cache } from "react";
-import type { StockDeductionMode } from "@prisma/client";
+import type { Setting, StockDeductionMode } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { isValidTimeZone } from "@/lib/dates";
 import { isLang, type Lang } from "@/lib/i18n";
@@ -23,8 +23,20 @@ function defaultTimezone() {
   return candidate && isValidTimeZone(candidate) ? candidate : "UTC";
 }
 
-export const getSettings = cache(async (): Promise<AppSettings> => {
-  const row =
+// Settings are read on almost every page but change rarely, and each read costs a database round
+// trip. Keep the row in memory briefly; saving settings through the app clears it at once.
+const TTL_MS = 60_000;
+
+const globalForSettings = globalThis as unknown as {
+  settingsRow: { value: Promise<Setting>; expires: number } | undefined;
+};
+
+export function forgetSettings() {
+  globalForSettings.settingsRow = undefined;
+}
+
+async function fetchRow(): Promise<Setting> {
+  return (
     (await prisma.setting.findUnique({ where: { id: "default" } })) ??
     (await prisma.setting.upsert({
       where: { id: "default" },
@@ -34,7 +46,25 @@ export const getSettings = cache(async (): Promise<AppSettings> => {
         timezone: defaultTimezone(),
         taxRate: Number(process.env.TAX_RATE ?? "0.08"),
       },
-    }));
+    }))
+  );
+}
+
+function loadRow(): Promise<Setting> {
+  const hit = globalForSettings.settingsRow;
+  if (hit && hit.expires > Date.now()) return hit.value;
+
+  const value = fetchRow();
+  globalForSettings.settingsRow = { value, expires: Date.now() + TTL_MS };
+  // Never cache a failure: the next request should try the database again.
+  value.catch(() => {
+    if (globalForSettings.settingsRow?.value === value) forgetSettings();
+  });
+  return value;
+}
+
+export const getSettings = cache(async (): Promise<AppSettings> => {
+  const row = await loadRow();
 
   return {
     restaurantName: row.restaurantName,
