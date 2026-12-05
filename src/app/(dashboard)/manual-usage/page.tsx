@@ -1,3 +1,4 @@
+import { grossUp } from "@/lib/stock-math";
 import { requireCapability } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { can } from "@/lib/permissions";
@@ -12,11 +13,12 @@ export default async function ManualUsagePage() {
   const settings = await getSettings();
   const [menuItems, logs] = await Promise.all([
     prisma.menuItem.findMany({
-      where: { archived: false, recipes: { some: {} } },
+      // Set meals are counted as the dishes in them.
+      where: { archived: false, recipes: { some: {} }, comboSlots: { none: {} } },
       orderBy: [{ category: { sortOrder: "asc" } }, { name: "asc" }],
       include: {
         category: { select: { name: true } },
-        recipes: { include: { inventoryItem: { select: { id: true, name: true, unit: true, quantity: true } } } },
+        recipes: { include: { inventoryItem: { select: { id: true, name: true, unit: true, quantity: true, trimLossPercent: true } } } },
       },
     }),
     prisma.usageLog.findMany({
@@ -40,7 +42,8 @@ export default async function ManualUsagePage() {
           name: r.inventoryItem.name,
           unit: r.inventoryItem.unit,
           onHand: Number(r.inventoryItem.quantity),
-          quantityUsed: Number(r.quantityUsed),
+          // What actually leaves stock per item, trimming loss included.
+          quantityUsed: grossUp(Number(r.quantityUsed), Number(r.inventoryItem.trimLossPercent)),
         })),
       }))}
       logs={logs.map((l) => ({

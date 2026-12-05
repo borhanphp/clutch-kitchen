@@ -58,7 +58,7 @@ export default async function ReportsPage({
       <PageHeader
         eyebrow={rangeLabel}
         title={t("Sales & profit")}
-        description={full ? t("Net sales exclude tax and tips. Voided orders are excluded.") : t("Today's sales. Profit figures are visible to managers.")}
+        description={full ? t("Net sales exclude tax and tips, after discounts and refunds. Voided orders are excluded.") : t("Today's sales. Profit figures are visible to managers.")}
         actions={
           full ? (
             <>
@@ -97,7 +97,13 @@ export default async function ReportsPage({
       ) : null}
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat emphasis label={t("Net sales")} value={fmt.money(sales.netSales)} sub={sales.discounts ? t("{gross} gross − {disc} discounts", { gross: fmt.money(sales.grossSales), disc: fmt.money(sales.discounts) }) : t("{n} orders", { n: sales.orderCount })} />
+        <Stat emphasis label={t("Net sales")} value={fmt.money(sales.netSales)} sub={
+            sales.refunds
+              ? t("{gross} gross − {disc} discounts − {refunds} refunds", { gross: fmt.money(sales.grossSales), disc: fmt.money(sales.discounts), refunds: fmt.money(sales.refunds) })
+              : sales.discounts
+                ? t("{gross} gross − {disc} discounts", { gross: fmt.money(sales.grossSales), disc: fmt.money(sales.discounts) })
+                : t("{n} orders", { n: sales.orderCount })
+          } />
         {profit ? (
           <>
             <Stat label={t("Gross profit")} value={fmt.money(profit.grossProfit)} sub={t("{pct} margin · COGS {cogs}", { pct: fmt.percent(profit.grossMargin), cogs: fmt.money(profit.cogs) })} />
@@ -121,12 +127,13 @@ export default async function ReportsPage({
         )}
       </div>
 
-      <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-5">
+      <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         <Mini label={t("Orders")} value={String(sales.orderCount)} />
         <Mini label={t("Average ticket")} value={fmt.money(sales.avgTicket)} />
         <Mini label={t("Tax collected")} value={fmt.money(sales.tax)} />
         <Mini label={t("Tips")} value={fmt.money(sales.tips)} />
         <Mini label={t("Voids")} value={report.voids.count ? `${report.voids.count} · ${fmt.money(report.voids.amount)}` : "0"} tone={report.voids.count ? "bad" : undefined} />
+        <Mini label={t("Refunds")} value={sales.refundCount ? `${sales.refundCount} · ${fmt.money(sales.refundsPaid)}` : "0"} tone={sales.refundCount ? "bad" : undefined} />
       </div>
 
       <Card className="mt-4">

@@ -1,13 +1,17 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import {
   ArchiveRestore,
   BarChart3,
   Boxes,
+  CalendarClock,
+  ClipboardCheck,
   CookingPot,
   History,
+  ListChecks,
   PackagePlus,
   Pencil,
   Plus,
@@ -38,7 +42,18 @@ import {
 } from "@/components/ui";
 import { api } from "@/lib/client-api";
 import { cn, enumLabel } from "@/lib/format";
+import { grossUp } from "@/lib/stock-math";
+import { formatAmount } from "@/lib/units";
 import { useT } from "@/components/i18n-provider";
+import {
+  IngredientRows,
+  draftCost,
+  draftQty,
+  draftsInvalid,
+  toDraft,
+  type IngredientDraft,
+  type StockOption,
+} from "@/components/ingredient-rows";
 
 type Item = {
   id: string;
@@ -47,22 +62,37 @@ type Item = {
   quantity: number;
   unitCost: number;
   reorderLevel: number;
+  parLevel: number | null;
+  shelfLifeDays: number | null;
+  trimLossPercent: number;
+  isPrep: boolean;
+  batchYield: number | null;
+  components: { inventoryItemId: string; quantityUsed: number }[];
   archived: boolean;
   supplierId: string | null;
   supplierName: string | null;
   usedIn: number;
+  usedInPreps: number;
+  usedInOptions: number;
 };
 type Supplier = { id: string; name: string };
+type Stock = StockOption & { quantity: number };
 
 export function InventoryClient({
   items,
   suppliers,
+  stock,
+  allowNegative,
   canEdit,
   filter,
   query,
+  expiry,
 }: {
   items: Item[];
   suppliers: Supplier[];
+  stock: Stock[];
+  allowNegative: boolean;
+  expiry: { expired: number; soon: number; expiredValue: number };
   canEdit: boolean;
   filter: "all" | "low" | "archived";
   query: string;
@@ -77,6 +107,7 @@ export function InventoryClient({
   const [adjusting, setAdjusting] = useState<Item | null>(null);
   const [history, setHistory] = useState<Item | null>(null);
   const [removing, setRemoving] = useState<Item | null>(null);
+  const [making, setMaking] = useState<Item | null>(null);
 
   const isLow = (i: Item) => i.quantity <= i.reorderLevel;
   const visible = useMemo(() => {
@@ -115,8 +146,17 @@ export function InventoryClient({
                 {t("Manual usage")}
               </ButtonLink>
             ) : null}
+            <ButtonLink href="/inventory/counts" icon={ClipboardCheck}>
+              {t("Count history")}
+            </ButtonLink>
+            <ButtonLink href="/inventory/expiry" icon={CalendarClock}>
+              {t("Expiry")}
+            </ButtonLink>
             {canEdit ? (
             <>
+              <ButtonLink href="/inventory/count" icon={ListChecks}>
+                {t("Count stock")}
+              </ButtonLink>
               <ButtonLink href="/purchases/new" icon={PackagePlus}>
                 {t("Receive delivery")}
               </ButtonLink>
@@ -130,10 +170,38 @@ export function InventoryClient({
       />
 
       {filter !== "archived" ? (
-        <div className="mb-4 grid gap-3 sm:grid-cols-3">
+        <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <Stat label={t("Stock value")} value={fmt.money(value)} />
           <Stat label={t("Items tracked")} value={String(items.length)} />
-          <Stat label={t("At or below reorder level")} value={String(lowCount)} sub={lowCount ? t("Reorder soon") : t("All good")} />
+          <Stat label={t("At or below reorder level")} value={String(lowCount)} sub={
+              lowCount ? (
+                canEdit ? (
+                  <Link href="/purchases/orders/new" className="font-medium text-ember-600 hover:underline">
+                    {t("Order these now")} →
+                  </Link>
+                ) : (
+                  t("Reorder soon")
+                )
+              ) : (
+                t("All good")
+              )
+            } />
+          <Stat
+            label={t("Expired or expiring soon")}
+            value={String(expiry.expired + expiry.soon)}
+            sub={
+              expiry.expired + expiry.soon ? (
+                <Link href="/inventory/expiry" className={cn("font-medium hover:underline", expiry.expired ? "text-bad" : "text-warn")}>
+                  {expiry.expired
+                    ? t("{n} expired, worth {amount}", { n: expiry.expired, amount: fmt.money(expiry.expiredValue) })
+                    : t("{n} expiring soon", { n: expiry.soon })}{" "}
+                  →
+                </Link>
+              ) : (
+                t("Nothing expiring")
+              )
+            }
+          />
         </div>
       ) : null}
 
@@ -178,10 +246,18 @@ export function InventoryClient({
               return (
                 <tr key={item.id} className={tbodyRow}>
                   <td className={td}>
-                    <p className="font-medium">{item.name}</p>
+                    <p className="flex items-center gap-2 font-medium">
+                      {item.name}
+                      {item.isPrep ? <Badge tone="accent">{t("Prep")}</Badge> : null}
+                    </p>
                     <p className="text-[12px] text-muted">
-                      {item.supplierName ?? t("No supplier")}
+                      {item.isPrep
+                        ? t("Made in-house · {qty} per batch", { qty: `${fmt.number(item.batchYield ?? 0, 3)} ${item.unit}` })
+                        : (item.supplierName ?? t("No supplier"))}
                       {item.usedIn ? ` · ${t("in {n} recipe(s)", { n: item.usedIn })}` : ""}
+                      {item.usedInPreps ? ` · ${t("in {n} prep item(s)", { n: item.usedInPreps })}` : ""}
+                      {item.usedInOptions ? ` · ${t("in {n} option(s)", { n: item.usedInOptions })}` : ""}
+                      {item.trimLossPercent > 0 ? ` · ${t("{pct}% trim loss", { pct: item.trimLossPercent })}` : ""}
                     </p>
                   </td>
                   <td className={td}>
@@ -208,6 +284,11 @@ export function InventoryClient({
                   <td className={`${td} text-right`}>
                     <div className="flex justify-end gap-1">
                       <Button size="sm" variant="ghost" icon={History} onClick={() => setHistory(item)} aria-label={t("History for {name}", { name: item.name })} />
+                      {item.isPrep && !item.archived && can("inventory:usage") ? (
+                        <Button size="sm" variant="secondary" icon={CookingPot} onClick={() => setMaking(item)}>
+                          {t("Make batch")}
+                        </Button>
+                      ) : null}
                       {canEdit && !item.archived ? (
                         <>
                           <Button size="sm" variant="secondary" icon={SlidersHorizontal} onClick={() => setAdjusting(item)}>
@@ -235,6 +316,7 @@ export function InventoryClient({
         <ItemModal
           item={editing === "new" ? null : editing}
           suppliers={suppliers}
+          stock={stock}
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);
@@ -253,13 +335,27 @@ export function InventoryClient({
         />
       ) : null}
       {history ? <HistoryModal item={history} onClose={() => setHistory(null)} /> : null}
+      {making ? (
+        <MakeBatchModal
+          item={making}
+          stock={stock}
+          allowNegative={allowNegative}
+          onClose={() => setMaking(null)}
+          onSaved={() => {
+            setMaking(null);
+            router.refresh();
+          }}
+        />
+      ) : null}
       <ConfirmDialog
         open={!!removing}
         onClose={() => setRemoving(null)}
         title={t("Remove {name}?", { name: removing?.name ?? "" })}
         description={
-          removing?.usedIn
-            ? t("This item is used in {n} recipe(s). Remove it from those recipes first.", { n: removing.usedIn })
+          removing && removing.usedIn + removing.usedInPreps + removing.usedInOptions > 0
+            ? t("This item is used in {n} recipe(s), prep item(s) or option(s). Remove it from those first.", {
+                n: removing.usedIn + removing.usedInPreps + removing.usedInOptions,
+              })
             : t("Items with stock history are archived (and can be restored). Items with no history are deleted.")
         }
         confirmLabel={t("Remove")}
@@ -280,15 +376,18 @@ export function InventoryClient({
 function ItemModal({
   item,
   suppliers,
+  stock,
   onClose,
   onSaved,
 }: {
   item: Item | null;
   suppliers: Supplier[];
+  stock: Stock[];
   onClose: () => void;
   onSaved: () => void;
 }) {
   const toast = useToast();
+  const { fmt } = useApp();
   const t = useT();
   const [form, setForm] = useState({
     name: item?.name ?? "",
@@ -296,19 +395,51 @@ function ItemModal({
     quantity: "0",
     unitCost: item ? String(item.unitCost) : "",
     reorderLevel: item ? String(item.reorderLevel) : "",
+    parLevel: item?.parLevel != null ? String(item.parLevel) : "",
+    shelfLifeDays: item?.shelfLifeDays != null ? String(item.shelfLifeDays) : "",
+    trimLossPercent: item?.trimLossPercent ? String(item.trimLossPercent) : "",
     supplierId: item?.supplierId ?? "",
   });
+  // Batch ingredients are raw stock only: never another prep item, and never this item.
+  const ingredients = useMemo(() => stock.filter((s) => !s.isPrep && s.id !== item?.id), [stock, item]);
+  const stockById = useMemo(() => new Map(stock.map((s) => [s.id, s])), [stock]);
+  const [isPrep, setIsPrep] = useState(item?.isPrep ?? false);
+  const [batchYield, setBatchYield] = useState(item?.batchYield ? String(item.batchYield) : "");
+  const [components, setComponents] = useState<IngredientDraft[]>(
+    () => item?.components.map((c) => toDraft(stockById.get(c.inventoryItemId), c.inventoryItemId, c.quantityUsed)) ?? [],
+  );
   const [busy, setBusy] = useState(false);
+
+  const yieldQty = Number(batchYield) || 0;
+  const batchCost = components.reduce((s, c) => s + draftCost(c, stockById.get(c.inventoryItemId)), 0);
+  const costPerUnit = yieldQty > 0 ? batchCost / yieldQty : 0;
+  // Something that is already a batch ingredient elsewhere cannot become a prep item itself.
+  const canBePrep = !item || item.usedInPreps === 0;
+  const prepInvalid = isPrep && (!(yieldQty > 0) || components.length === 0 || draftsInvalid(components, stockById));
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
+    const prep = isPrep
+      ? {
+          batchYield: yieldQty,
+          components: components.map((c) => ({
+            inventoryItemId: c.inventoryItemId,
+            quantityUsed: draftQty(c, stockById.get(c.inventoryItemId)),
+          })),
+        }
+      : null;
     const base = {
       name: form.name,
       unit: form.unit,
-      unitCost: Number(form.unitCost) || 0,
+      unitCost: isPrep && !item ? Math.round(costPerUnit * 10_000) / 10_000 : Number(form.unitCost) || 0,
       reorderLevel: Number(form.reorderLevel) || 0,
-      supplierId: form.supplierId || null,
+      parLevel: isPrep || form.parLevel.trim() === "" ? null : Number(form.parLevel),
+      shelfLifeDays: form.shelfLifeDays.trim() === "" ? null : Math.max(0, Math.round(Number(form.shelfLifeDays) || 0)),
+      trimLossPercent: Number(form.trimLossPercent) || 0,
+      supplierId: isPrep ? null : form.supplierId || null,
+      // Only send prep changes when they matter, so editing a plain item never touches batches.
+      ...(isPrep || item?.isPrep ? { prep } : {}),
     };
     const res = item
       ? await api(`/api/inventory/${item.id}`, { method: "PATCH", body: base })
@@ -320,7 +451,7 @@ function ItemModal({
   }
 
   return (
-    <Modal open onClose={onClose} title={item ? t("Edit {name}", { name: item.name }) : t("New stock item")}>
+    <Modal open onClose={onClose} title={item ? t("Edit {name}", { name: item.name }) : t("New stock item")} size={isPrep ? "lg" : undefined}>
       <form onSubmit={save} className="grid gap-3 sm:grid-cols-2">
         <Field label={t("Name")} className="sm:col-span-2">
           <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required maxLength={80} />
@@ -337,28 +468,204 @@ function ItemModal({
             <Input value={`${item.quantity} ${item.unit}`} disabled />
           </Field>
         )}
-        <Field label={t("Unit cost")} hint={item ? t("Deliveries update this automatically.") : undefined}>
-          <Input type="number" step="any" min="0" value={form.unitCost} onChange={(e) => setForm({ ...form, unitCost: e.target.value })} required />
-        </Field>
+        {isPrep && !item ? (
+          <Field label={t("Unit cost")} hint={t("Worked out from the batch ingredients.")}>
+            <Input value={fmt.money(costPerUnit)} disabled />
+          </Field>
+        ) : (
+          <Field label={t("Unit cost")} hint={item ? (isPrep ? t("Each batch made updates this automatically.") : t("Deliveries update this automatically.")) : undefined}>
+            <Input type="number" step="any" min="0" value={form.unitCost} onChange={(e) => setForm({ ...form, unitCost: e.target.value })} required />
+          </Field>
+        )}
         <Field label={t("Reorder level")}>
           <Input type="number" step="any" min="0" value={form.reorderLevel} onChange={(e) => setForm({ ...form, reorderLevel: e.target.value })} required />
         </Field>
-        <Field label={t("Preferred supplier")} className="sm:col-span-2">
-          <Select value={form.supplierId} onChange={(e) => setForm({ ...form, supplierId: e.target.value })}>
-            <option value="">{t("None")}</option>
-            {suppliers.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </Select>
+        {!isPrep ? (
+          <Field label={t("Order up to")} hint={t("When reordering, top stock up to this. Empty: twice the reorder level.")}>
+            <Input
+              type="number"
+              step="any"
+              min="0"
+              placeholder={form.reorderLevel ? String((Number(form.reorderLevel) || 0) * 2) : ""}
+              value={form.parLevel}
+              onChange={(e) => setForm({ ...form, parLevel: e.target.value })}
+            />
+          </Field>
+        ) : null}
+        <Field label={t("Shelf life (days)")} hint={isPrep ? t("How long a batch keeps. Sets its expiry date when made.") : t("How long it keeps once delivered. Fills in the expiry date on deliveries. Empty: no expiry.")}>
+          <Input type="number" step="1" min="0" max="3650" value={form.shelfLifeDays} onChange={(e) => setForm({ ...form, shelfLifeDays: e.target.value })} />
         </Field>
+        <Field label={t("Trim loss %")} hint={t("Share lost when peeling or trimming. Recipes list the usable amount; stock is reduced by more.")}>
+          <Input type="number" step="any" min="0" max="95" placeholder="0" value={form.trimLossPercent} onChange={(e) => setForm({ ...form, trimLossPercent: e.target.value })} />
+        </Field>
+        {!isPrep ? (
+          <Field label={t("Preferred supplier")}>
+            <Select value={form.supplierId} onChange={(e) => setForm({ ...form, supplierId: e.target.value })}>
+              <option value="">{t("None")}</option>
+              {suppliers.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        ) : null}
+
+        <label className={cn("flex items-start gap-2.5 rounded-lg border border-line p-3 sm:col-span-2", canBePrep ? "cursor-pointer" : "opacity-60")}>
+          <input type="checkbox" className="mt-0.5" checked={isPrep} disabled={!canBePrep} onChange={(e) => setIsPrep(e.target.checked)} />
+          <span>
+            <span className="block text-[14px] font-medium">{t("Made in-house (prep item)")}</span>
+            <span className="block text-[12.5px] text-muted">
+              {canBePrep
+                ? t("For sauces, dough or marinades made in batches. Making a batch takes its ingredients out of stock and adds this item.")
+                : t("This item is an ingredient of another prep item, so it cannot be a prep item itself.")}
+            </span>
+          </span>
+        </label>
+
+        {isPrep ? (
+          <div className="sm:col-span-2">
+            <Field label={`${t("One batch makes")} (${form.unit || "…"})`} className="max-w-56">
+              <Input type="number" step="any" min="0" value={batchYield} onChange={(e) => setBatchYield(e.target.value)} required placeholder={t("e.g. 2")} />
+            </Field>
+            <h3 className="mb-1 mt-3 text-[14px] font-semibold">{t("Batch ingredients")}</h3>
+            <p className="mb-2 text-[12.5px] text-muted">{t("What one batch uses. Only raw stock items can go in a batch.")}</p>
+            <IngredientRows
+              rows={components}
+              onChange={setComponents}
+              stock={ingredients}
+              addLabel={t("Ingredient")}
+              emptyText={t("Add what goes into one batch.")}
+            />
+            <p className="mt-2 text-[12.5px] text-muted">
+              {t("Batch cost {cost} · {per} per {unit}", { cost: fmt.money(batchCost), per: fmt.money(costPerUnit), unit: form.unit })}
+            </p>
+          </div>
+        ) : null}
+
         <div className="flex justify-end gap-2 pt-2 sm:col-span-2">
           <Button type="button" variant="secondary" onClick={onClose}>
             {t("Cancel")}
           </Button>
-          <Button type="submit" disabled={busy}>
+          <Button type="submit" disabled={busy || prepInvalid}>
             {busy ? t("Saving…") : t("Save")}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function MakeBatchModal({
+  item,
+  stock,
+  allowNegative,
+  onClose,
+  onSaved,
+}: {
+  item: Item;
+  stock: Stock[];
+  allowNegative: boolean;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const toast = useToast();
+  const { fmt } = useApp();
+  const t = useT();
+  const stockById = useMemo(() => new Map(stock.map((s) => [s.id, s])), [stock]);
+  const [batches, setBatches] = useState("1");
+  const [produced, setProduced] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const n = Number(batches);
+  const valid = batches !== "" && n > 0;
+  const expected = valid ? n * (item.batchYield ?? 0) : 0;
+  const rows = item.components.map((c) => {
+    const s = stockById.get(c.inventoryItemId);
+    const used = valid ? grossUp(c.quantityUsed * n, s?.trimLossPercent ?? 0) : 0;
+    return { ...c, name: s?.name ?? "", unit: s?.unit ?? "", onHand: s?.quantity ?? 0, used, cost: used * (s?.unitCost ?? 0) };
+  });
+  const short = rows.filter((r) => r.used > r.onHand + 1e-9);
+  const blocked = short.length > 0 && !allowNegative;
+  const cost = rows.reduce((s, r) => s + r.cost, 0);
+  const out = Number(produced) > 0 ? Number(produced) : expected;
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    const res = await api(`/api/inventory/${item.id}/prep`, {
+      body: { batches: n, produced: Number(produced) > 0 ? Number(produced) : undefined, note: note || undefined },
+    });
+    setBusy(false);
+    if (!res.ok) return toast.error(res.error);
+    toast.success(t("Made {qty} of {name}", { qty: `${fmt.number(out, 3)} ${item.unit}`, name: item.name }));
+    onSaved();
+  }
+
+  return (
+    <Modal open onClose={onClose} title={t("Make {name}", { name: item.name })} description={t("One batch makes {qty}", { qty: `${fmt.number(item.batchYield ?? 0, 3)} ${item.unit}` })} size="lg">
+      <form onSubmit={save}>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label={t("Batches made")}>
+            <Input type="number" step="any" min="0" value={batches} onChange={(e) => setBatches(e.target.value)} required autoFocus />
+          </Field>
+          <Field label={`${t("Actual amount made")} (${item.unit})`} hint={t("Leave blank if it came out as expected ({qty}).", { qty: `${fmt.number(expected, 3)} ${item.unit}` })}>
+            <Input type="number" step="any" min="0" value={produced} onChange={(e) => setProduced(e.target.value)} placeholder={fmt.number(expected, 3)} />
+          </Field>
+          <Field label={t("Note (optional)")} className="sm:col-span-2">
+            <Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} />
+          </Field>
+        </div>
+
+        <div className="mt-4 overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead>
+              <tr className={theadRow}>
+                <th className={th}>{t("Ingredient")}</th>
+                <th className={`${th} text-right`}>{t("Used")}</th>
+                <th className={`${th} text-right`}>{t("In stock")}</th>
+                <th className={`${th} text-right`}>{t("Left after")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.inventoryItemId} className={tbodyRow}>
+                  <td className={`${td} font-medium`}>{r.name}</td>
+                  <td className={`${td} num text-right`}>{valid ? formatAmount(r.used, r.unit, fmt.number) : "–"}</td>
+                  <td className={`${td} num text-right text-muted`}>
+                    {fmt.number(r.onHand, 3)} {r.unit}
+                  </td>
+                  <td className={cn(td, "num text-right font-medium", r.onHand - r.used < 0 ? "text-bad" : "text-ink")}>
+                    {valid ? `${fmt.number(r.onHand - r.used, 3)} ${r.unit}` : "–"}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {valid ? (
+          <p className="mt-3 text-[13px] text-muted">
+            {t("Ingredients cost {cost}, so {name} costs {per} per {unit}.", {
+              cost: fmt.money(cost),
+              name: item.name,
+              per: fmt.money(out > 0 ? cost / out : 0),
+              unit: item.unit,
+            })}
+          </p>
+        ) : null}
+        {short.length ? (
+          <p className={cn("mt-2 text-[13px]", blocked ? "text-bad" : "text-warn")}>
+            {t("Not enough {names} in stock.", { names: short.map((r) => r.name).join(", ") })}
+          </p>
+        ) : null}
+
+        <div className="mt-5 flex justify-end gap-2">
+          <Button type="button" variant="secondary" onClick={onClose}>
+            {t("Cancel")}
+          </Button>
+          <Button type="submit" disabled={busy || !valid || blocked}>
+            {busy ? t("Saving…") : t("Make batch")}
           </Button>
         </div>
       </form>
@@ -453,6 +760,16 @@ const MOVEMENT_TONE: Record<string, Tone> = {
   WASTE: "bad",
   VOID_RETURN: "warn",
   USAGE: "accent",
+  COUNT: "info",
+  PREP_IN: "good",
+  PREP_OUT: "accent",
+};
+
+const MOVEMENT_LABEL: Record<string, string> = {
+  USAGE: "Manual usage",
+  COUNT: "Stock count",
+  PREP_IN: "Prep made",
+  PREP_OUT: "Used in prep",
 };
 
 function HistoryModal({ item, onClose }: { item: Item; onClose: () => void }) {
@@ -482,7 +799,7 @@ function HistoryModal({ item, onClose }: { item: Item; onClose: () => void }) {
             <li key={m.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <Badge tone={MOVEMENT_TONE[m.type]}>{t(m.type === "USAGE" ? "Manual usage" : enumLabel(m.type))}</Badge>
+                  <Badge tone={MOVEMENT_TONE[m.type]}>{t(MOVEMENT_LABEL[m.type] ?? enumLabel(m.type))}</Badge>
                   <span className="truncate text-muted">{m.note ?? ""}</span>
                 </div>
                 <p className="mt-0.5 text-[12px] text-faint">

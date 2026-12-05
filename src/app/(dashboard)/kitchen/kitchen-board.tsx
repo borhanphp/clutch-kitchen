@@ -53,7 +53,10 @@ export function KitchenBoard({ initial }: { initial: KitchenTicket[] }) {
         ? prev.filter((x) => x.id !== ticket.id)
         : prev.map((x) => (x.id === ticket.id ? { ...x, kitchenStatus: status } : x)),
     );
-    const res = await api(`/api/orders/${ticket.id}/kitchen`, { method: "PATCH", body: { status } });
+    const res = await api(`/api/orders/${ticket.orderId}/kitchen`, {
+      method: "PATCH",
+      body: { status, round: ticket.round },
+    });
     if (!res.ok) {
       toast.error(res.error);
       load();
@@ -105,7 +108,14 @@ export function KitchenBoard({ initial }: { initial: KitchenTicket[] }) {
                       >
                         <div className="flex items-start justify-between">
                           <div>
-                            <p className="num text-[18px] font-semibold">#{ticket.orderNumber}</p>
+                            <p className="num flex items-center gap-2 text-[18px] font-semibold">
+                              #{ticket.orderNumber}
+                              {ticket.round > 1 ? (
+                                <span className="rounded-md bg-ember-50 px-1.5 py-0.5 text-[11.5px] font-semibold text-ember-700">
+                                  {t("Round {n}", { n: ticket.round })}
+                                </span>
+                              ) : null}
+                            </p>
                             <p className="text-[12.5px] text-muted">
                               {t(enumLabel(ticket.orderType))}
                               {ticket.tableNumber ? ` · ${t("Table {n}", { n: ticket.tableNumber })}` : ""}
@@ -123,9 +133,28 @@ export function KitchenBoard({ initial }: { initial: KitchenTicket[] }) {
                         </div>
                         <ul className="mt-3 space-y-1.5 border-t border-line pt-2.5">
                           {ticket.items.map((i) => (
-                            <li key={i.id} className="text-[14px]">
+                            <li key={i.id} className={cn("text-[14px]", i.voided && "text-faint line-through")}>
                               <span className="num mr-1.5 font-semibold">{i.quantity}×</span>
                               {i.name}
+                              {i.voided ? (
+                                <span className="ml-2 rounded bg-bad-bg px-1 text-[11px] font-semibold text-bad no-underline">
+                                  {t("Cancelled")}
+                                </span>
+                              ) : null}
+                              {i.components.map((c, idx) => (
+                                <span key={`c${idx}`} className="block pl-6 text-[13px] text-ink-2">
+                                  • {c.quantity > 1 ? `${c.quantity}× ` : ""}
+                                  {c.name}
+                                </span>
+                              ))}
+                              {i.modifiers.map((m, idx) => (
+                                <span
+                                  key={idx}
+                                  className={cn("block pl-6 text-[12.5px] font-medium", m.kind === "REMOVE" ? "text-bad" : "text-ink-2")}
+                                >
+                                  {m.kind === "REMOVE" ? "✕" : "+"} {m.name}
+                                </span>
+                              ))}
                               {i.note ? (
                                 <span className="block pl-6 text-[12.5px] font-medium text-ember-700">↳ {i.note}</span>
                               ) : null}

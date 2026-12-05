@@ -14,6 +14,7 @@ import { prisma } from "@/lib/prisma";
 import { getSettings } from "@/lib/settings";
 import { resolveRange } from "@/lib/dates";
 import { getReport } from "@/lib/reports";
+import { getExpiryList } from "@/lib/expiry";
 import { makeFormatter, enumLabel } from "@/lib/format";
 import { can } from "@/lib/permissions";
 import { Badge, ButtonLink, Card, CardHeader, PageHeader, Stat } from "@/components/ui";
@@ -30,7 +31,7 @@ export default async function DashboardPage() {
   const full = can(session.user.role, "reports:full");
 
   const range = resolveRange("today", null, null, settings.timezone);
-  const [report, inventory, recentOrders, kitchenQueue] = await Promise.all([
+  const [report, inventory, recentOrders, kitchenQueue, expiring] = await Promise.all([
     getReport(range, settings.timezone, { includeProfit: full }),
     prisma.inventoryItem.findMany({
       // Only items at or below their reorder level; the database filters instead of sending every item.
@@ -44,8 +45,9 @@ export default async function DashboardPage() {
       include: { createdBy: { select: { name: true } } },
     }),
     prisma.order.count({
-      where: { status: "COMPLETED", kitchenStatus: { in: ["NEW", "PREPARING"] } },
+      where: { status: { in: ["COMPLETED", "OPEN"] }, kitchenStatus: { in: ["NEW", "PREPARING"] } },
     }),
+    getExpiryList(settings, { withinDays: settings.expiryWarnDays }),
   ]);
 
   const lowStock = inventory.sort((a, b) => Number(a.quantity) / (Number(a.reorderLevel) || 1) - Number(b.quantity) / (Number(b.reorderLevel) || 1));
@@ -154,6 +156,31 @@ export default async function DashboardPage() {
               })}
             </ul>
           )}
+          {expiring.length ? (
+            <div className="mt-3 border-t border-line pt-3">
+              <div className="mb-1.5 flex items-center justify-between">
+                <p className="text-[13px] font-semibold">{t("Expiring soon")}</p>
+                <Link href="/inventory/expiry" className="text-[13px] font-medium text-ember-600 hover:underline">
+                  {t("Expiry")}
+                </Link>
+              </div>
+              <ul className="space-y-1 text-sm">
+                {expiring.slice(0, 4).map((r) => (
+                  <li key={r.id} className="flex items-center justify-between gap-3">
+                    <span className="truncate">{r.itemName}</span>
+                    <span className="flex items-center gap-2">
+                      <span className="num text-[13px] text-muted">
+                        {fmt.number(r.left, 2)} {r.unit}
+                      </span>
+                      <Badge tone={r.status === "expired" ? "bad" : "warn"}>
+                        {r.daysLeft < 0 ? t("Expired") : r.daysLeft === 0 ? t("Today") : t("{n}d", { n: r.daysLeft })}
+                      </Badge>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
         </Card>
       </div>
 

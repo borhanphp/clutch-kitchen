@@ -1,9 +1,10 @@
 import type { Prisma } from "@prisma/client";
 import { ApiError } from "@/lib/api";
+import { round4 } from "@/lib/stock-math";
+
+export { round4 };
 
 type Tx = Prisma.TransactionClient;
-
-export const round4 = (n: number) => Math.round(n * 10_000) / 10_000;
 
 // Row lock so concurrent writers serialize on the same stock item.
 export async function lockInventoryItem(tx: Tx, id: string) {

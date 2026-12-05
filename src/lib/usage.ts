@@ -2,7 +2,8 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { ApiError } from "@/lib/api";
 import { audit } from "@/lib/audit";
-import { deductStock, round4 } from "@/lib/inventory";
+import { deductStock } from "@/lib/inventory";
+import { addNeeds, roundNeeds, unitNeeds, type RecipeLine } from "@/lib/stock-math";
 import type { AppSettings } from "@/lib/settings";
 
 const TX_OPTIONS = { timeout: 20_000, maxWait: 10_000 };
@@ -15,31 +16,31 @@ export const recordUsageSchema = z.object({
 
 export type RecordUsageInput = z.infer<typeof recordUsageSchema>;
 
-type RecipeLine = { inventoryItemId: string; quantityUsed: number };
-
-// Total of each ingredient used by `quantity` units, e.g. 5 × 0.25 kg meat = 1.25 kg.
-export function ingredientUsage(recipes: RecipeLine[], quantity: number) {
-  const totals = new Map<string, number>();
-  for (const r of recipes) {
-    totals.set(r.inventoryItemId, round4((totals.get(r.inventoryItemId) ?? 0) + r.quantityUsed * quantity));
-  }
-  return totals;
+// Total of each ingredient used by `quantity` units, e.g. 5 × 0.25 kg meat = 1.25 kg,
+// grossed up for trimming loss (5 × 0.25 kg onion at 20% loss = 1.5625 kg).
+export function ingredientUsage(recipes: RecipeLine[], quantity: number, lossOf: (id: string) => number = () => 0) {
+  return roundNeeds(addNeeds(new Map(), unitNeeds(recipes, [], lossOf), quantity));
 }
 
 export async function recordUsage(input: RecordUsageInput, userId: string, settings: AppSettings) {
   return prisma.$transaction(async (tx) => {
     const menuItem = await tx.menuItem.findUnique({
       where: { id: input.menuItemId },
-      include: { recipes: { include: { inventoryItem: true } } },
+      include: { recipes: { include: { inventoryItem: true } }, _count: { select: { comboSlots: true } } },
     });
     if (!menuItem || menuItem.archived) throw new ApiError(404, "Menu item not found");
+    if (menuItem._count.comboSlots > 0) {
+      throw new ApiError(400, `${menuItem.name} is a set meal. Count the dishes in it instead.`);
+    }
     if (menuItem.recipes.length === 0) {
       throw new ApiError(400, `${menuItem.name} has no recipe. Add its ingredients on the Menu page first.`);
     }
 
+    const loss = new Map(menuItem.recipes.map((r) => [r.inventoryItemId, Number(r.inventoryItem.trimLossPercent)]));
     const totals = ingredientUsage(
       menuItem.recipes.map((r) => ({ inventoryItemId: r.inventoryItemId, quantityUsed: Number(r.quantityUsed) })),
       input.quantity,
+      (id) => loss.get(id) ?? 0,
     );
     // Lock rows in a stable order so concurrent writers cannot deadlock.
     const ordered = [...totals].sort(([a], [b]) => a.localeCompare(b));

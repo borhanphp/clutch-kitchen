@@ -21,7 +21,7 @@ export const GET = route("reports:full", async ({ req }) => {
   if (type === "stock") {
     const report = await getStockReport(range);
     rows = [
-      ["Item", "Unit", "Opening", "Purchased", "POS sales", "Manual usage", "Void returns", "Waste", "Adjusted", "Closing", "Unit cost", "Closing value"],
+      ["Item", "Unit", "Opening", "Purchased", "POS sales", "Manual usage", "Void returns", "Waste", "Prep", "Adjusted", "Count variance", "Closing", "Unit cost", "Closing value"],
       ...report.rows.map((r) => [
         r.name,
         r.unit,
@@ -31,7 +31,9 @@ export const GET = route("reports:full", async ({ req }) => {
         r.manualUsed,
         r.voidReturned,
         r.wasted,
+        r.prep,
         r.adjusted,
+        r.countVariance,
         r.closing,
         r.unitCost,
         r.closingValue,
@@ -85,6 +87,8 @@ export const GET = route("reports:full", async ({ req }) => {
         ["Orders", report.sales.orderCount],
         ["Gross sales", report.sales.grossSales],
         ["Discounts", report.sales.discounts],
+        ["Refunds (sales part)", report.sales.refunds],
+        ["Refunds paid back", report.sales.refundsPaid],
         ["Net sales", report.sales.netSales],
         ["Tax collected", report.sales.tax],
         ["Tips", report.sales.tips],

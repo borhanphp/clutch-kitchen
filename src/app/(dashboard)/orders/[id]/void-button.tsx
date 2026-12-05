@@ -39,7 +39,7 @@ export function VoidOrderButton({
   return (
     <>
       <Button variant="danger" icon={Ban} onClick={() => setOpen(true)}>
-        {t("Void / refund")}
+        {t("Void order")}
       </Button>
       <Modal
         open={open}

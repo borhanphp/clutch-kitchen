@@ -25,7 +25,7 @@ import { getT, titled } from "@/lib/i18n-server";
 export const generateMetadata = titled("Orders");
 const PAGE_SIZE = 25;
 
-type SP = { q?: string; status?: string; from?: string; to?: string; staff?: string; page?: string };
+type SP = { q?: string; status?: string; from?: string; to?: string; staff?: string; customer?: string; page?: string };
 
 export default async function OrdersPage({ searchParams }: { searchParams: Promise<SP> }) {
   await requireCapability("orders:view");
@@ -38,8 +38,12 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
   const where: Prisma.OrderWhereInput = {};
   const num = Number(sp.q?.replace("#", ""));
   if (sp.q && Number.isInteger(num) && num > 0) where.orderNumber = num;
-  if (sp.status === "COMPLETED" || sp.status === "VOIDED") where.status = sp.status;
+  if (sp.status === "OPEN" || sp.status === "COMPLETED" || sp.status === "VOIDED") where.status = sp.status;
   if (sp.staff) where.createdById = sp.staff;
+  const customer = sp.customer
+    ? await prisma.customer.findUnique({ where: { id: sp.customer }, select: { id: true, name: true, phone: true } })
+    : null;
+  if (sp.customer) where.customerId = sp.customer;
   if (isYmd(sp.from) || isYmd(sp.to)) {
     const from = isYmd(sp.from) ? sp.from : "2000-01-01";
     const to = isYmd(sp.to) ? sp.to : "2999-12-31";
@@ -60,6 +64,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
       skip: (page - 1) * PAGE_SIZE,
       include: {
         createdBy: { select: { name: true } },
+        customer: { select: { name: true, phone: true } },
         payments: { select: { method: true } },
         _count: { select: { items: true } },
       },
@@ -78,6 +83,17 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
   return (
     <div>
       <PageHeader title={t("Orders")} description={t("Every sale, with receipts, payments and voids.")} />
+      {sp.customer ? (
+        <p className="mb-3 flex items-center gap-2 text-sm">
+          <span className="text-muted">{t("Orders for")}</span>
+          <Link href={`/customers/${sp.customer}`} className="font-medium hover:underline">
+            {customer ? (customer.name ?? customer.phone) : t("(deleted customer)")}
+          </Link>
+          <Link href="/orders" className="text-[12.5px] text-muted hover:text-ink">
+            ✕ {t("Show all")}
+          </Link>
+        </p>
+      ) : null}
 
       <form className="mb-4 grid gap-2 rounded-card border border-line bg-surface p-3 sm:grid-cols-2 lg:grid-cols-[1fr_150px_150px_150px_170px_auto]">
         <div className="relative">
@@ -86,6 +102,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
         </div>
         <Select name="status" defaultValue={sp.status ?? ""} aria-label={t("Status")}>
           <option value="">{t("All statuses")}</option>
+          <option value="OPEN">{t("Open tab")}</option>
           <option value="COMPLETED">{t("Completed")}</option>
           <option value="VOIDED">{t("Voided")}</option>
         </Select>
@@ -135,13 +152,24 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                 <td className={td}>
                   {t(enumLabel(o.orderType))}
                   {o.tableNumber ? <span className="text-muted"> · {t("Table {n}", { n: o.tableNumber })}</span> : null}
+                  {o.customer ? <span className="text-muted"> · {o.customer.name ?? o.customer.phone}</span> : null}
                 </td>
                 <td className={td}>{o.createdBy.name}</td>
                 <td className={`${td} text-muted`}>
                   {[...new Set(o.payments.map((p) => t(enumLabel(p.method))))].join(" + ") || "—"}
                 </td>
                 <td className={td}>
-                  {o.status === "VOIDED" ? <Badge tone="bad">{t("Voided")}</Badge> : <Badge tone="good">{t("Paid")}</Badge>}
+                  {o.status === "VOIDED" ? (
+                    <Badge tone="bad">{t("Voided")}</Badge>
+                  ) : o.status === "OPEN" ? (
+                    <Badge tone="warn">{t("Open tab")}</Badge>
+                  ) : Number(o.refunded) >= Number(o.total) ? (
+                    <Badge tone="bad">{t("Refunded")}</Badge>
+                  ) : Number(o.refunded) > 0 ? (
+                    <Badge tone="warn">{t("Part refunded")}</Badge>
+                  ) : (
+                    <Badge tone="good">{t("Paid")}</Badge>
+                  )}
                 </td>
                 <td className={`${td} num text-right font-medium ${o.status === "VOIDED" ? "text-faint line-through" : ""}`}>
                   {fmt.money(Number(o.total))}

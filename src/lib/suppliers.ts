@@ -19,4 +19,6 @@ export const supplierSchema = z.object({
     .nullable()
     .optional(),
   notes: optional(500),
+  openingBalance: z.number().min(0, "Opening balance cannot be negative").max(100_000_000).optional(),
+  paymentTermsDays: z.number().int().min(0).max(365).nullable().optional(),
 });

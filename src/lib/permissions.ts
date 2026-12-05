@@ -5,6 +5,7 @@ export type Capability =
   | "orders:view"
   | "orders:void"
   | "kitchen"
+  | "tables:edit"
   | "menu:view"
   | "menu:edit"
   | "inventory:view"
@@ -23,6 +24,7 @@ const MANAGER_CAPS: Capability[] = [
   "orders:view",
   "orders:void",
   "kitchen",
+  "tables:edit",
   "menu:view",
   "menu:edit",
   "inventory:view",

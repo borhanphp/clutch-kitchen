@@ -42,6 +42,12 @@ const schema = z.object({
   taxRate: z.number().min(0).max(1).optional(),
   receiptFooter: optionalText(300),
   allowNegativeStock: z.boolean().optional(),
+  requireShift: z.boolean().optional(),
+  loyaltyEnabled: z.boolean().optional(),
+  loyaltySpendPerPoint: z.number().positive("Spend per point must be above zero").max(1_000_000).optional(),
+  loyaltyPointValue: z.number().positive("Point value must be above zero").max(1_000_000).optional(),
+  loyaltyMinRedeem: z.number().int().min(0).max(1_000_000).optional(),
+  expiryWarnDays: z.number().int().min(0).max(60).optional(),
   stockDeductionMode: z.nativeEnum(StockDeductionMode).optional(),
   language: z.string().refine(isLang, "Unsupported language").optional(),
 });

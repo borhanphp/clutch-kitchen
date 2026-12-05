@@ -44,7 +44,7 @@ export default async function StockReportPage({
       <PageHeader
         eyebrow={rangeLabel}
         title={t("Stock report")}
-        description={t("Opening + purchased − used − waste ± adjustments = closing. Quantities are in each item's own unit.")}
+        description={t("Opening + purchased − used − waste ± prep ± adjustments ± count variance = closing. Quantities are in each item's own unit.")}
         actions={
           <>
             <ButtonLink href={`/reports?${qs}`} icon={BarChart3}>
@@ -65,11 +65,16 @@ export default async function StockReportPage({
         </p>
       ) : null}
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
         <Stat emphasis label={t("Stock value at close")} value={fmt.money(report.totals.closingValue)} sub={report.totals.lowCount ? t("{n} item(s) at or below reorder level", { n: report.totals.lowCount }) : t("Nothing below reorder level")} />
         <Stat label={t("Purchased")} value={fmt.money(report.totals.purchasedValue)} sub={t("At current unit cost")} />
         <Stat label={t("Used (POS + manual)")} value={fmt.money(report.totals.usedValue)} sub={t("At current unit cost")} />
         <Stat label={t("Waste")} value={fmt.money(report.totals.wasteValue)} sub={t("At current unit cost")} />
+        <Stat
+          label={t("Count variance")}
+          value={`${report.totals.countVarianceValue > 0 ? "+" : ""}${fmt.money(report.totals.countVarianceValue)}`}
+          sub={report.totals.countVarianceValue < 0 ? t("Missing at stock counts, unexplained") : t("From stock counts in this period")}
+        />
       </div>
 
       <p className="mt-4 text-[13px] text-muted">
@@ -92,7 +97,9 @@ export default async function StockReportPage({
                 <th className={`${th} text-right`}>{t("Manual usage")}</th>
                 <th className={`${th} text-right`}>{t("Void returns")}</th>
                 <th className={`${th} text-right`}>{t("Waste")}</th>
+                <th className={`${th} text-right`}>{t("Prep")}</th>
                 <th className={`${th} text-right`}>{t("Adjusted")}</th>
+                <th className={`${th} text-right`}>{t("Count variance")}</th>
                 <th className={`${th} text-right`}>{t("Closing")}</th>
                 <th className={`${th} text-right`}>{t("Value")}</th>
               </tr>
@@ -115,7 +122,11 @@ export default async function StockReportPage({
                     <td className={`${td} num text-right`}>{cell(r.manualUsed, "−")}</td>
                     <td className={`${td} num text-right`}>{cell(r.voidReturned, "+")}</td>
                     <td className={`${td} num text-right text-bad`}>{cell(r.wasted, "−")}</td>
+                    <td className={`${td} num text-right`}>{cell(r.prep, r.prep > 0 ? "+" : "−")}</td>
                     <td className={`${td} num text-right`}>{cell(r.adjusted, r.adjusted > 0 ? "+" : "−")}</td>
+                    <td className={cn(td, "num text-right", r.countVariance < 0 && "text-bad")}>
+                      {cell(r.countVariance, r.countVariance > 0 ? "+" : "−")}
+                    </td>
                     <td className={cn(td, "num whitespace-nowrap text-right font-semibold", r.closing < 0 && "text-bad")}>
                       {qty(r.closing)} <span className="font-normal text-muted">{r.unit}</span>
                       {low ? (

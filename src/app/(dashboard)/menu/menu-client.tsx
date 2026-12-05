@@ -1,10 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Archive,
   ArchiveRestore,
+  Clock,
   Eye,
   EyeOff,
   FolderPlus,
@@ -12,19 +13,27 @@ import {
   Plus,
   Trash2,
   UtensilsCrossed,
-  X,
 } from "lucide-react";
 import { useApp } from "@/components/app-context";
 import { useToast } from "@/components/toast";
 import { ConfirmDialog, Modal } from "@/components/modal";
-import { Badge, Button, Card, EmptyState, Field, Input, PageHeader, Select, TextArea } from "@/components/ui";
+import { Badge, Button, ButtonLink, Card, EmptyState, Field, Input, PageHeader } from "@/components/ui";
 import { api } from "@/lib/client-api";
 import { cn } from "@/lib/format";
-import { fromStockUnits, preferredUnit, toStockUnits, unitOptions } from "@/lib/units";
+import { needsCost, unitNeeds } from "@/lib/stock-math";
 import { useT } from "@/components/i18n-provider";
+import type { StockOption } from "@/components/ingredient-rows";
+import { ItemEditor } from "./item-editor";
 
 type Recipe = { inventoryItemId: string; quantityUsed: number };
-type Item = {
+export type Modifier = {
+  id: string;
+  name: string;
+  kind: "ADD" | "REMOVE";
+  price: number;
+  ingredients: { inventoryItemId: string; quantity: number }[];
+};
+export type Item = {
   id: string;
   name: string;
   description: string | null;
@@ -35,9 +44,17 @@ type Item = {
   sold: boolean;
   categoryId: string;
   recipes: Recipe[];
+  modifiers: Modifier[];
+  // Set meal parts (empty for an ordinary dish); the first dish in each part is the default.
+  comboSlots: ComboSlot[];
+  // Set meals this dish is part of.
+  partOf: string[];
 };
-type Category = { id: string; name: string; sortOrder: number; items: Item[] };
-type Stock = { id: string; name: string; unit: string; unitCost: number };
+export type ComboSlot = { id: string; name: string; quantity: number; options: { menuItemId: string; extraPrice: number }[] };
+/** A dish that can go into a set meal. */
+export type Dish = { id: string; name: string; price: number; cost: number | null; active: boolean };
+export type Category = { id: string; name: string; sortOrder: number; items: Item[] };
+type Stock = StockOption;
 
 export function MenuClient({
   categories,
@@ -58,10 +75,41 @@ export function MenuClient({
   const [confirm, setConfirm] = useState<{ title: string; body: string; label: string; run: () => Promise<void> } | null>(null);
 
   const stockById = useMemo(() => new Map(inventory.map((s) => [s.id, s])), [inventory]);
-  const costOf = (item: Pick<Item, "recipes" | "cost">) =>
-    item.recipes.length
-      ? item.recipes.reduce((s, r) => s + r.quantityUsed * (stockById.get(r.inventoryItemId)?.unitCost ?? 0), 0)
-      : item.cost;
+  const allItems = useMemo(() => categories.flatMap((c) => c.items), [categories]);
+  const dishCost = useCallback(
+    (item: Pick<Item, "recipes" | "cost">) => {
+      if (!item.recipes.length) return item.cost;
+      const needs = unitNeeds(item.recipes, [], (id) => stockById.get(id)?.trimLossPercent ?? 0);
+      return needsCost(needs, (id) => stockById.get(id)?.unitCost ?? 0);
+    },
+    [stockById],
+  );
+  // Dishes that can go into a set meal: anything not archived and not a set meal itself.
+  const dishes: Dish[] = useMemo(
+    () =>
+      allItems
+        .filter((i) => !i.archived && !i.comboSlots.length)
+        .map((i) => ({ id: i.id, name: i.name, price: i.price, cost: dishCost(i), active: i.active }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [allItems, dishCost],
+  );
+  const itemById = useMemo(() => new Map(allItems.map((i) => [i.id, i])), [allItems]);
+  // A set meal costs its own recipe plus its default dishes.
+  const costOf = (item: Item) => {
+    if (!item.comboSlots.length) return dishCost(item);
+    const own = item.recipes.length ? (dishCost(item) ?? 0) : 0;
+    return item.comboSlots.reduce((s, slot) => {
+      const dish = itemById.get(slot.options[0]?.menuItemId ?? "");
+      return s + (dish ? (dishCost(dish) ?? 0) : 0) * slot.quantity;
+    }, own);
+  };
+  const contents = (item: Item) =>
+    item.comboSlots
+      .map((slot) => {
+        const names = slot.options.map((o) => itemById.get(o.menuItemId)?.name ?? "?").join(` ${t("or")} `);
+        return slot.quantity > 1 ? `${slot.quantity}× ${names}` : names;
+      })
+      .join(" · ");
 
   async function mutate(url: string, method: string, body: unknown, success: string) {
     const res = await api<{ archived?: boolean }>(url, { method, body });
@@ -85,6 +133,9 @@ export function MenuClient({
         actions={
           canEdit ? (
             <>
+              <ButtonLink href="/menu/specials" variant="ghost" icon={Clock}>
+                {t("Specials")}
+              </ButtonLink>
               {archivedCount ? (
                 <Button variant="ghost" icon={showArchived ? EyeOff : Eye} onClick={() => setShowArchived((v) => !v)}>
                   {showArchived ? t("Hide archived ({n})", { n: archivedCount }) : t("Show archived ({n})", { n: archivedCount })}
@@ -97,7 +148,11 @@ export function MenuClient({
                 {t("Menu item")}
               </Button>
             </>
-          ) : null
+          ) : (
+            <ButtonLink href="/menu/specials" variant="ghost" icon={Clock}>
+              {t("Specials")}
+            </ButtonLink>
+          )
         }
       />
 
@@ -161,8 +216,16 @@ export function MenuClient({
                               {canEdit && item.recipes.length ? (
                                 <Badge tone="info">{t("{n} ingredients", { n: item.recipes.length })}</Badge>
                               ) : null}
+                              {item.modifiers.length ? (
+                                <Badge tone="accent">{t("{n} options", { n: item.modifiers.length })}</Badge>
+                              ) : null}
+                              {item.comboSlots.length ? <Badge tone="good">{t("Set meal")}</Badge> : null}
                             </div>
+                            {item.comboSlots.length ? <p className="truncate text-[13px] text-ink-2">{contents(item)}</p> : null}
                             {item.description ? <p className="truncate text-[13px] text-muted">{item.description}</p> : null}
+                            {item.partOf.length ? (
+                              <p className="truncate text-[12px] text-faint">{t("In set meal: {names}", { names: item.partOf.join(", ") })}</p>
+                            ) : null}
                           </div>
                           <div className="flex items-center gap-5">
                             {canEdit ? (
@@ -225,6 +288,7 @@ export function MenuClient({
           item={editingItem === "new" ? null : editingItem}
           categories={categories}
           inventory={inventory}
+          dishes={dishes}
           onClose={() => setEditingItem(null)}
           onSaved={() => {
             setEditingItem(null);
@@ -290,214 +354,6 @@ function CategoryEditor({ category, onClose, onSaved }: { category: Category | n
           </Button>
           <Button type="submit" disabled={busy || !name.trim()}>
             {busy ? t("Saving…") : t("Save")}
-          </Button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
-function ItemEditor({
-  item,
-  categories,
-  inventory,
-  onClose,
-  onSaved,
-}: {
-  item: Item | null;
-  categories: Category[];
-  inventory: Stock[];
-  onClose: () => void;
-  onSaved: () => void;
-}) {
-  const toast = useToast();
-  const { fmt } = useApp();
-  const t = useT();
-  const [form, setForm] = useState({
-    name: item?.name ?? "",
-    description: item?.description ?? "",
-    price: item ? String(item.price) : "",
-    cost: item?.cost != null ? String(item.cost) : "",
-    categoryId: item?.categoryId ?? categories[0]?.id ?? "",
-  });
-  const stockById = new Map(inventory.map((s) => [s.id, s]));
-  // `unit` is the unit the amount is typed in (e.g. g); it is converted to the stock unit (e.g. kg) on save.
-  const [recipes, setRecipes] = useState<{ inventoryItemId: string; quantityUsed: string; unit: string }[]>(
-    () =>
-      item?.recipes.map((r) => {
-        const unit = preferredUnit(stockById.get(r.inventoryItemId)?.unit ?? "", r.quantityUsed);
-        return { inventoryItemId: r.inventoryItemId, quantityUsed: String(fromStockUnits(r.quantityUsed, unit)), unit: unit.label };
-      }) ?? [],
-  );
-  const [busy, setBusy] = useState(false);
-
-  const stockQty = (r: (typeof recipes)[number]) => {
-    const options = unitOptions(stockById.get(r.inventoryItemId)?.unit ?? "");
-    return toStockUnits(Number(r.quantityUsed) || 0, options.find((o) => o.label === r.unit) ?? options[0]);
-  };
-  const recipeCost = recipes.reduce((s, r) => s + stockQty(r) * (stockById.get(r.inventoryItemId)?.unitCost ?? 0), 0);
-  const price = Number(form.price) || 0;
-  const cost = recipes.length ? recipeCost : Number(form.cost) || 0;
-  const margin = price > 0 ? (price - cost) / price : 0;
-  const used = new Set(recipes.map((r) => r.inventoryItemId));
-  const recipeInvalid = recipes.some((r) => !r.inventoryItemId || !(stockQty(r) > 0));
-
-  async function save(e: React.FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    const body = {
-      name: form.name,
-      description: form.description || null,
-      price: Number(form.price),
-      cost: form.cost === "" ? null : Number(form.cost),
-      categoryId: form.categoryId,
-      recipes: recipes.map((r) => ({ inventoryItemId: r.inventoryItemId, quantityUsed: stockQty(r) })),
-    };
-    const res = item ? await api(`/api/menu/items/${item.id}`, { method: "PATCH", body }) : await api("/api/menu/items", { body });
-    setBusy(false);
-    if (!res.ok) return toast.error(res.error);
-    toast.success(item ? t("{name} updated", { name: form.name }) : t("{name} added to the menu", { name: form.name }));
-    onSaved();
-  }
-
-  return (
-    <Modal open onClose={onClose} title={item ? t("Edit {name}", { name: item.name }) : t("New menu item")} size="lg">
-      <form onSubmit={save}>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label={t("Name")}>
-            <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required maxLength={80} />
-          </Field>
-          <Field label={t("Category")}>
-            <Select value={form.categoryId} onChange={(e) => setForm({ ...form, categoryId: e.target.value })} required>
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field label={t("Price")}>
-            <Input type="number" step="0.01" min="0.01" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} required />
-          </Field>
-          <Field label={t("Fallback cost")} hint={t("Used only when there is no recipe.")}>
-            <Input type="number" step="0.01" min="0" value={form.cost} onChange={(e) => setForm({ ...form, cost: e.target.value })} disabled={recipes.length > 0} />
-          </Field>
-          <Field label={t("Description")} className="sm:col-span-2">
-            <TextArea rows={2} maxLength={300} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
-          </Field>
-        </div>
-
-        <div className="mt-5">
-          <div className="mb-2 flex items-center justify-between">
-            <div>
-              <h3 className="text-[14px] font-semibold">{t("Recipe")}</h3>
-              <p className="text-[12.5px] text-muted">{t("Ingredients used for one of this item (one plate, one piece), e.g. 250 g of meat. Deducted from stock on each POS sale or manual usage entry.")}</p>
-            </div>
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              icon={Plus}
-              disabled={inventory.length === used.size}
-              onClick={() => {
-                const next = inventory.find((s) => !used.has(s.id));
-                setRecipes([...recipes, { inventoryItemId: next?.id ?? "", quantityUsed: "", unit: next?.unit ?? "" }]);
-              }}
-            >
-              {t("Ingredient")}
-            </Button>
-          </div>
-          {recipes.length === 0 ? (
-            <p className="rounded-lg border border-dashed border-line-strong px-3 py-4 text-center text-[13px] text-muted">
-              {t("No recipe. Food cost uses the fallback cost.")}
-            </p>
-          ) : (
-            <div className="space-y-2">
-              {recipes.map((r, idx) => {
-                const stock = stockById.get(r.inventoryItemId);
-                const lineCost = stockQty(r) * (stock?.unitCost ?? 0);
-                const options = unitOptions(stock?.unit ?? "");
-                return (
-                  <div key={idx} className="grid grid-cols-[1fr_130px_80px_32px] items-center gap-2">
-                    <Select
-                      value={r.inventoryItemId}
-                      aria-label={t("Ingredient")}
-                      onChange={(e) =>
-                        setRecipes(
-                          recipes.map((x, i) =>
-                            i === idx ? { ...x, inventoryItemId: e.target.value, unit: stockById.get(e.target.value)?.unit ?? "" } : x,
-                          ),
-                        )
-                      }
-                    >
-                      {inventory
-                        .filter((s) => s.id === r.inventoryItemId || !used.has(s.id))
-                        .map((s) => (
-                          <option key={s.id} value={s.id}>
-                            {s.name}
-                          </option>
-                        ))}
-                    </Select>
-                    <div className="relative">
-                      <Input
-                        type="number"
-                        step="any"
-                        min="0"
-                        placeholder={t("Qty")}
-                        aria-label={t("Quantity used")}
-                        value={r.quantityUsed}
-                        onChange={(e) => setRecipes(recipes.map((x, i) => (i === idx ? { ...x, quantityUsed: e.target.value } : x)))}
-                        className={options.length > 1 ? "pr-14" : "pr-10"}
-                      />
-                      {options.length > 1 ? (
-                        <select
-                          aria-label={t("Unit")}
-                          value={r.unit}
-                          onChange={(e) => setRecipes(recipes.map((x, i) => (i === idx ? { ...x, unit: e.target.value } : x)))}
-                          className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded bg-transparent text-[12px] text-muted outline-none"
-                        >
-                          {options.map((o) => (
-                            <option key={o.label} value={o.label}>
-                              {o.label}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[12px] text-faint">{stock?.unit}</span>
-                      )}
-                    </div>
-                    <span className="num text-right text-[13px] text-muted">{fmt.money(lineCost)}</span>
-                    <button type="button" onClick={() => setRecipes(recipes.filter((_, i) => i !== idx))} className="grid place-items-center text-faint hover:text-bad" aria-label={t("Remove ingredient")}>
-                      <X className="size-4" />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        <div className="mt-5 grid grid-cols-3 gap-3 rounded-xl bg-sunken p-3 text-center">
-          <div>
-            <p className="text-[12px] text-muted">{t("Food cost")}</p>
-            <p className="num font-semibold">{fmt.money(cost)}</p>
-          </div>
-          <div>
-            <p className="text-[12px] text-muted">{t("Profit / portion")}</p>
-            <p className="num font-semibold">{fmt.money(price - cost)}</p>
-          </div>
-          <div>
-            <p className="text-[12px] text-muted">{t("Margin")}</p>
-            <p className={cn("num font-semibold", margin < 0.6 ? "text-warn" : "text-good")}>{fmt.percent(margin)}</p>
-          </div>
-        </div>
-
-        <div className="mt-5 flex justify-end gap-2">
-          <Button type="button" variant="secondary" onClick={onClose}>
-            {t("Cancel")}
-          </Button>
-          <Button type="submit" disabled={busy || recipeInvalid}>
-            {busy ? t("Saving…") : item ? t("Save changes") : t("Add item")}
           </Button>
         </div>
       </form>

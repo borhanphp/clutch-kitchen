@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
@@ -8,10 +8,14 @@ import {
   BarChart3,
   Boxes,
   ChefHat,
+  ChevronsUpDown,
   ClipboardList,
+  Contact,
   CookingPot,
+  FileText,
   History,
   LayoutDashboard,
+  LayoutGrid,
   LogOut,
   Menu as MenuIcon,
   Moon,
@@ -24,6 +28,7 @@ import {
   UserCircle,
   Users,
   UtensilsCrossed,
+  Vault,
   Wallet,
   X,
   type LucideIcon,
@@ -42,7 +47,9 @@ const groups: { label: string; items: NavItem[] }[] = [
     items: [
       { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
       { href: "/pos", label: "Point of sale", icon: ShoppingBag, capability: "pos" },
+      { href: "/tables", label: "Tables", icon: LayoutGrid, capability: "pos" },
       { href: "/orders", label: "Orders", icon: ReceiptText, capability: "orders:view" },
+      { href: "/customers", label: "Customers", icon: Contact, capability: "orders:view" },
       { href: "/kitchen", label: "Kitchen display", icon: ChefHat, capability: "kitchen" },
     ],
   },
@@ -52,6 +59,7 @@ const groups: { label: string; items: NavItem[] }[] = [
       { href: "/menu", label: "Menu", icon: UtensilsCrossed, capability: "menu:view" },
       { href: "/inventory", label: "Inventory", icon: Boxes, capability: "inventory:view" },
       { href: "/manual-usage", label: "Manual usage", icon: CookingPot, capability: "inventory:usage" },
+      { href: "/purchases/orders", label: "Purchase orders", icon: FileText, capability: "inventory:view" },
       { href: "/purchases", label: "Deliveries", icon: ClipboardList, capability: "inventory:view" },
       { href: "/suppliers", label: "Suppliers", icon: Truck, capability: "suppliers" },
     ],
@@ -59,6 +67,7 @@ const groups: { label: string; items: NavItem[] }[] = [
   {
     label: "Money",
     items: [
+      { href: "/shifts", label: "Shifts", icon: Vault, capability: "pos" },
       { href: "/expenses", label: "Expenses", icon: Wallet, capability: "expenses" },
       { href: "/reports", label: "Reports", icon: BarChart3, capability: "reports:today" },
     ],
@@ -75,9 +84,13 @@ const groups: { label: string; items: NavItem[] }[] = [
 
 function NavContent({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
-  const { user, settings, can } = useApp();
+  const { settings, can } = useApp();
   const t = useT();
-  const { resolved, setTheme } = useTheme();
+  // The most specific matching link is the active one (Purchase orders, not Deliveries, on /purchases/orders).
+  const activeHref = groups
+    .flatMap((g) => g.items)
+    .filter((i) => pathname === i.href || pathname.startsWith(`${i.href}/`))
+    .sort((a, b) => b.href.length - a.href.length)[0]?.href;
 
   return (
     <div className="flex h-full flex-col">
@@ -104,7 +117,7 @@ function NavContent({ onNavigate }: { onNavigate?: () => void }) {
               </p>
               <ul className="space-y-0.5">
                 {visible.map((item) => {
-                  const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+                  const active = item.href === activeHref;
                   const Icon = item.icon;
                   return (
                     <li key={item.href}>
@@ -138,42 +151,107 @@ function NavContent({ onNavigate }: { onNavigate?: () => void }) {
       </nav>
 
       <div className="border-t border-line p-3">
-        <Link
-          href="/account"
-          onClick={onNavigate}
-          className="flex items-center gap-2.5 rounded-lg px-2 py-2 hover:bg-sunken"
-        >
-          <div className="grid size-8 place-items-center rounded-full bg-ink text-[12px] font-semibold text-on-ink">
-            {user.name
-              .split(" ")
-              .map((p) => p[0])
-              .slice(0, 2)
-              .join("")}
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-[13px] font-medium">{user.name}</p>
-            <p className="flex items-center gap-1 text-[11.5px] text-muted">
-              {user.role === "OWNER" ? <ShieldCheck className="size-3" aria-hidden /> : null}
-              {t(enumLabel(user.role))}
-            </p>
-          </div>
-          <UserCircle className="size-4 text-faint" aria-hidden />
-        </Link>
-        <button
-          onClick={() => setTheme(resolved === "dark" ? "light" : "dark")}
-          className="mt-1 flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] text-muted hover:bg-sunken hover:text-ink"
-        >
-          {resolved === "dark" ? <Sun className="size-4" aria-hidden /> : <Moon className="size-4" aria-hidden />}
-          {resolved === "dark" ? t("Light mode") : t("Dark mode")}
-        </button>
-        <button
-          onClick={() => signOut({ callbackUrl: "/login" })}
-          className="mt-1 flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] text-muted hover:bg-sunken hover:text-ink"
-        >
-          <LogOut className="size-4" aria-hidden />
-          {t("Sign out")}
-        </button>
+        <ProfileMenu onNavigate={onNavigate} />
       </div>
+    </div>
+  );
+}
+
+const menuItemClass =
+  "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] text-ink-2 hover:bg-sunken hover:text-ink";
+
+function ProfileMenu({ onNavigate }: { onNavigate?: () => void }) {
+  const { user } = useApp();
+  const t = useT();
+  const { resolved, setTheme } = useTheme();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  return (
+    <div ref={ref} className="relative">
+      {open ? (
+        <div
+          role="menu"
+          className="animate-pop absolute inset-x-0 bottom-full z-20 mb-1 rounded-xl border border-line bg-surface p-1 shadow-pop"
+        >
+          <Link
+            href="/account"
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
+              onNavigate?.();
+            }}
+            className={menuItemClass}
+          >
+            <UserCircle className="size-4 text-faint" aria-hidden />
+            {t("My account")}
+          </Link>
+          <button
+            role="menuitem"
+            onClick={() => setTheme(resolved === "dark" ? "light" : "dark")}
+            className={menuItemClass}
+          >
+            {resolved === "dark" ? (
+              <Sun className="size-4 text-faint" aria-hidden />
+            ) : (
+              <Moon className="size-4 text-faint" aria-hidden />
+            )}
+            {resolved === "dark" ? t("Light mode") : t("Dark mode")}
+          </button>
+          <div className="my-1 border-t border-line" />
+          <button
+            role="menuitem"
+            onClick={() => signOut({ callbackUrl: "/login" })}
+            className={menuItemClass}
+          >
+            <LogOut className="size-4 text-faint" aria-hidden />
+            {t("Sign out")}
+          </button>
+        </div>
+      ) : null}
+
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        className={cn(
+          "flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left hover:bg-sunken",
+          open && "bg-sunken",
+        )}
+      >
+        <div className="grid size-8 shrink-0 place-items-center rounded-full bg-ink text-[12px] font-semibold text-on-ink">
+          {user.name
+            .split(" ")
+            .map((p) => p[0])
+            .slice(0, 2)
+            .join("")}
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-[13px] font-medium">{user.name}</p>
+          <p className="flex items-center gap-1 text-[11.5px] text-muted">
+            {user.role === "OWNER" ? <ShieldCheck className="size-3" aria-hidden /> : null}
+            {t(enumLabel(user.role))}
+          </p>
+        </div>
+        <ChevronsUpDown className="size-4 text-faint" aria-hidden />
+      </button>
     </div>
   );
 }

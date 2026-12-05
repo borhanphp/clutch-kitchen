@@ -39,6 +39,12 @@ export function SettingsForm({ initial, timezones }: { initial: AppSettings; tim
     receiptFooter: initial.receiptFooter ?? "",
     allowNegativeStock: initial.allowNegativeStock,
     stockDeductionMode: initial.stockDeductionMode,
+    requireShift: initial.requireShift,
+    loyaltyEnabled: initial.loyaltyEnabled,
+    loyaltySpendPerPoint: String(initial.loyaltySpendPerPoint),
+    loyaltyPointValue: String(initial.loyaltyPointValue),
+    loyaltyMinRedeem: String(initial.loyaltyMinRedeem),
+    expiryWarnDays: String(initial.expiryWarnDays),
   });
   const [busy, setBusy] = useState(false);
 
@@ -54,6 +60,9 @@ export function SettingsForm({ initial, timezones }: { initial: AppSettings; tim
     e.preventDefault();
     const tax = Number(form.taxPercent);
     if (!(tax >= 0 && tax <= 100)) return toast.error(t("Tax rate must be between 0 and 100%"));
+    if (!(Number(form.loyaltySpendPerPoint) > 0) || !(Number(form.loyaltyPointValue) > 0)) {
+      return toast.error(t("Loyalty amounts must be above zero"));
+    }
     setBusy(true);
     const res = await api("/api/settings", {
       method: "PATCH",
@@ -69,6 +78,12 @@ export function SettingsForm({ initial, timezones }: { initial: AppSettings; tim
         receiptFooter: form.receiptFooter,
         allowNegativeStock: form.allowNegativeStock,
         stockDeductionMode: form.stockDeductionMode,
+        requireShift: form.requireShift,
+        loyaltyEnabled: form.loyaltyEnabled,
+        loyaltySpendPerPoint: Number(form.loyaltySpendPerPoint),
+        loyaltyPointValue: Number(form.loyaltyPointValue),
+        loyaltyMinRedeem: Math.max(Math.round(Number(form.loyaltyMinRedeem) || 0), 0),
+        expiryWarnDays: Math.min(Math.max(Math.round(Number(form.expiryWarnDays) || 0), 0), 60),
       },
     });
     setBusy(false);
@@ -213,6 +228,73 @@ export function SettingsForm({ initial, timezones }: { initial: AppSettings; tim
             </span>
           </span>
         </label>
+        <Field label={t("Warn about expiry")} hint={t("Stock expiring within this many days is flagged on the dashboard and inventory.")} className="mt-4 max-w-[220px]">
+          <Input
+            type="number"
+            min="0"
+            max="60"
+            step="1"
+            value={form.expiryWarnDays}
+            onChange={(e) => setForm({ ...form, expiryWarnDays: e.target.value })}
+            className="num"
+          />
+        </Field>
+      </Card>
+
+      <Card>
+        <CardHeader title={t("Cash drawer")} description={t("Cashiers open a shift with the cash in the drawer and close it with a count, so you can see if any money is missing.")} />
+        <label className="flex items-start gap-3 text-sm">
+          <input
+            type="checkbox"
+            checked={form.requireShift}
+            onChange={(e) => setForm({ ...form, requireShift: e.target.checked })}
+            className="mt-0.5 size-4 accent-ink"
+          />
+          <span>
+            {t("Require an open shift to take payments")}
+            <span className="block text-[12.5px] text-muted">
+              {t("On: the POS will not charge until the cashier opens a shift. Off: shifts are optional; payments taken without one are not on any drawer report.")}
+            </span>
+          </span>
+        </label>
+      </Card>
+
+      <Card>
+        <CardHeader title={t("Loyalty points")} description={t("Guests saved at the till earn points on what they spend and can pay with them later.")} />
+        <label className="flex items-start gap-3 text-sm">
+          <input
+            type="checkbox"
+            checked={form.loyaltyEnabled}
+            onChange={(e) => setForm({ ...form, loyaltyEnabled: e.target.checked })}
+            className="mt-0.5 size-4 accent-ink"
+          />
+          <span>{t("Turn on loyalty points")}</span>
+        </label>
+        {form.loyaltyEnabled ? (
+          <>
+            <div className="mt-4 grid gap-3 sm:grid-cols-3">
+              <Field label={t("Spend for 1 point")} hint={t("Counted on the bill after discounts, before tax and tip.")}>
+                <Input type="number" min="0" step="any" value={form.loyaltySpendPerPoint} onChange={(e) => setForm({ ...form, loyaltySpendPerPoint: e.target.value })} />
+              </Field>
+              <Field label={t("1 point is worth")} hint={t("Taken off the bill when points are used.")}>
+                <Input type="number" min="0" step="any" value={form.loyaltyPointValue} onChange={(e) => setForm({ ...form, loyaltyPointValue: e.target.value })} />
+              </Field>
+              <Field label={t("Fewest points to use")} hint={t("0: any amount.")}>
+                <Input type="number" min="0" step="1" value={form.loyaltyMinRedeem} onChange={(e) => setForm({ ...form, loyaltyMinRedeem: e.target.value })} />
+              </Field>
+            </div>
+            {Number(form.loyaltySpendPerPoint) > 0 && Number(form.loyaltyPointValue) > 0 ? (
+              <p className="mt-3 text-[13px] text-muted">
+                {t("A guest spending {spend} earns {points} points, worth {value} off a later bill ({pct} back).", {
+                  spend: String(Number(form.loyaltySpendPerPoint) * 10),
+                  points: "10",
+                  value: String(Math.round(Number(form.loyaltyPointValue) * 10 * 100) / 100),
+                  pct: `${+((Number(form.loyaltyPointValue) / Number(form.loyaltySpendPerPoint)) * 100).toFixed(2)}%`,
+                })}
+              </p>
+            ) : null}
+          </>
+        ) : null}
       </Card>
 
       <div className="flex justify-end">

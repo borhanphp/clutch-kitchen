@@ -16,9 +16,18 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
   const t = await getT();
   const order = await prisma.order.findUnique({
     where: { id },
-    include: { items: true, payments: true, createdBy: { select: { name: true } } },
+    include: {
+      // Cancelled lines were never charged, so they are left off the bill.
+      items: { where: { voidedAt: null }, include: { modifiers: true, components: { orderBy: { sortOrder: "asc" }, select: { name: true, quantity: true, extraPrice: true } } } },
+      payments: true,
+      createdBy: { select: { name: true } },
+      customer: { select: { name: true, points: true } },
+      loyalty: { select: { type: true, points: true } },
+      refunds: { orderBy: { createdAt: "asc" }, select: { id: true, amount: true, method: true, createdAt: true } },
+    },
   });
   if (!order) notFound();
+  const earned = order.loyalty.filter((e) => e.type === "EARN").reduce((s, e) => s + e.points, 0);
 
   return (
     <div className="min-h-screen bg-sunken py-8 print:bg-white print:py-0">
@@ -40,7 +49,9 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
           <p>{fmt.dateTime(order.createdAt)}</p>
           {order.tableNumber ? <p>{t("Table {n}", { n: order.tableNumber })}</p> : null}
           <p>{t("Served by {name}", { name: order.createdBy.name })}</p>
+          {order.customer?.name ? <p>{t("Customer: {name}", { name: order.customer.name })}</p> : null}
           {order.status === "VOIDED" ? <p className="mt-1 text-center font-bold">*** {t("VOIDED")} ***</p> : null}
+          {order.status === "OPEN" ? <p className="mt-1 text-center font-bold">*** {t("BILL · NOT PAID")} ***</p> : null}
         </div>
 
         <table className="w-full">
@@ -50,6 +61,23 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
                 <td className="pr-2">{i.quantity}</td>
                 <td className="w-full">
                   {i.name}
+                  {i.specialName ? <div className="text-[11px]">{"  "}{i.specialName}</div> : null}
+                  {i.components.map((c, idx) => (
+                    <div key={`c${idx}`} className="text-[11px]">
+                      {"  "}
+                      {c.quantity > 1 ? `${c.quantity}× ` : ""}
+                      {c.name}
+                      {Number(c.extraPrice) ? ` +${fmt.money(Number(c.extraPrice))}` : ""}
+                    </div>
+                  ))}
+                  {i.modifiers.map((m) => (
+                    <div key={m.id} className="text-[11px]">
+                      {"  "}
+                      {m.kind === "REMOVE" ? "- " : "+ "}
+                      {m.name}
+                      {Number(m.price) ? ` ${fmt.money(Number(m.price))}` : ""}
+                    </div>
+                  ))}
                   {i.note ? <div className="text-[11px]">  * {i.note}</div> : null}
                 </td>
                 <td className="whitespace-nowrap pl-2 text-right">{fmt.money(Number(i.lineTotal))}</td>
@@ -80,6 +108,25 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
             </>
           ) : null}
         </dl>
+
+        {order.refunds.length ? (
+          <dl className="mt-2 space-y-0.5 border-t border-dashed border-black pt-2">
+            {order.refunds.map((r) => (
+              <Row
+                key={r.id}
+                label={t("Refund {date} ({method})", { date: fmt.dateTime(r.createdAt), method: t(enumLabel(r.method)) })}
+                value={`-${fmt.money(Number(r.amount))}`}
+              />
+            ))}
+            <Row label={t("Kept")} value={fmt.money(Number(order.total) - Number(order.refunded))} />
+          </dl>
+        ) : null}
+
+        {order.customer && earned > 0 && order.status === "COMPLETED" ? (
+          <p className="mt-2 border-t border-dashed border-black pt-2 text-center">
+            {t("Points earned: {n} · Balance: {balance}", { n: earned, balance: order.customer.points })}
+          </p>
+        ) : null}
 
         <footer className="mt-4 border-t border-dashed border-black pt-3 text-center">
           <p>{settings.receiptFooter || t("Thank you for dining with us!")}</p>

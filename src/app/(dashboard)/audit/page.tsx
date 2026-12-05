@@ -25,7 +25,7 @@ import { getT, titled } from "@/lib/i18n-server";
 export const generateMetadata = titled("Audit log");
 const PAGE_SIZE = 50;
 
-const ENTITIES = ["Order", "MenuItem", "Category", "InventoryItem", "Purchase", "Supplier", "Expense", "User", "Setting"];
+const ENTITIES = ["Order", "MenuItem", "Category", "InventoryItem", "StockCount", "Shift", "Customer", "PurchaseOrder", "Purchase", "Supplier", "Expense", "User", "Setting"];
 const toneFor = (action: string): Tone =>
   /void|delete|waste|deactivate/.test(action) ? "bad" : /create|receive/.test(action) ? "good" : /settings|staff|password/.test(action) ? "info" : "neutral";
 
@@ -112,8 +112,23 @@ export default async function AuditPage({
                   <Badge tone={toneFor(l.action)}>{l.action}</Badge>
                 </td>
                 <td className={td}>
-                  {l.entity === "Order" && l.entityId ? (
-                    <Link href={`/orders/${l.entityId}`} className="hover:text-ember-600 hover:underline">
+                  {(l.entity === "Order" || l.entity === "StockCount" || l.entity === "Shift" || l.entity === "PurchaseOrder" || l.entity === "Customer" || l.entity === "PriceRule") && l.entityId ? (
+                    <Link
+                      href={
+                        l.entity === "Order"
+                          ? `/orders/${l.entityId}`
+                          : l.entity === "Shift"
+                            ? `/shifts/${l.entityId}`
+                            : l.entity === "PurchaseOrder"
+                              ? `/purchases/orders/${l.entityId}`
+                              : l.entity === "Customer"
+                                ? `/customers/${l.entityId}`
+                                : l.entity === "PriceRule"
+                                  ? "/menu/specials"
+                                  : `/inventory/counts/${l.entityId}`
+                      }
+                      className="hover:text-ember-600 hover:underline"
+                    >
                       {l.summary}
                     </Link>
                   ) : (

@@ -16,7 +16,13 @@ export default async function MenuPage() {
         items: {
           where: canEdit ? {} : { archived: false },
           orderBy: { name: "asc" },
-          include: { recipes: true, _count: { select: { orderItems: true } } },
+          include: {
+            recipes: true,
+            modifiers: { orderBy: { sortOrder: "asc" }, include: { ingredients: true } },
+            comboSlots: { orderBy: { sortOrder: "asc" }, include: { options: { orderBy: { sortOrder: "asc" } } } },
+            inCombos: { select: { slot: { select: { combo: { select: { name: true, archived: true } } } } } },
+            _count: { select: { orderItems: true } },
+          },
         },
       },
     }),
@@ -46,6 +52,20 @@ export default async function MenuPage() {
             inventoryItemId: r.inventoryItemId,
             quantityUsed: Number(r.quantityUsed),
           })),
+          modifiers: i.modifiers.map((m) => ({
+            id: m.id,
+            name: m.name,
+            kind: m.kind,
+            price: Number(m.price),
+            ingredients: m.ingredients.map((x) => ({ inventoryItemId: x.inventoryItemId, quantity: Number(x.quantity) })),
+          })),
+          comboSlots: i.comboSlots.map((s) => ({
+            id: s.id,
+            name: s.name,
+            quantity: s.quantity,
+            options: s.options.map((o) => ({ menuItemId: o.menuItemId, extraPrice: Number(o.extraPrice) })),
+          })),
+          partOf: [...new Set(i.inCombos.filter((o) => !o.slot.combo.archived).map((o) => o.slot.combo.name))],
         })),
       }))}
       inventory={inventory.map((i) => ({
@@ -53,6 +73,8 @@ export default async function MenuPage() {
         name: i.name,
         unit: i.unit,
         unitCost: Number(i.unitCost),
+        trimLossPercent: Number(i.trimLossPercent),
+        isPrep: i.isPrep,
       }))}
     />
   );

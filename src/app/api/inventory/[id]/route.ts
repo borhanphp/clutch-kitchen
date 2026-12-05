@@ -2,34 +2,65 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { ApiError, parseBody, route } from "@/lib/api";
 import { audit } from "@/lib/audit";
+import { prepSchema, validatePrep } from "@/lib/prep";
 
 const updateSchema = z.object({
   name: z.string().trim().min(1).max(80).optional(),
   unit: z.string().trim().min(1).max(20).optional(),
   unitCost: z.number().nonnegative().optional(),
   reorderLevel: z.number().nonnegative().optional(),
+  parLevel: z.number().nonnegative().nullable().optional(),
+  shelfLifeDays: z.number().int().min(0).max(3650).nullable().optional(),
+  trimLossPercent: z.number().min(0).max(95, "Trim loss must be below 95%").optional(),
   supplierId: z.string().min(1).nullable().optional(),
   archived: z.literal(false).optional(),
+  // null turns a prep item back into a plain stock item.
+  prep: prepSchema.optional(),
 });
 
 export const PATCH = route<{ id: string }>("inventory:edit", async ({ req, params, session }) => {
-  const body = await parseBody(req, updateSchema);
-  const before = await prisma.inventoryItem.findUniqueOrThrow({ where: { id: params.id } });
-  const item = await prisma.inventoryItem.update({ where: { id: params.id }, data: body });
+  const { prep, ...body } = await parseBody(req, updateSchema);
 
-  const changes: string[] = [];
-  if (body.unitCost !== undefined && !before.unitCost.equals(item.unitCost)) {
-    changes.push(`unit cost ${before.unitCost.toFixed(2)} → ${item.unitCost.toFixed(2)}`);
-  }
-  if (body.archived === false && before.archived) changes.push("restored");
-  await audit({
-    userId: session.user.id,
-    action: "inventory.update",
-    entity: "InventoryItem",
-    entityId: item.id,
-    summary: `Updated ${item.name}${changes.length ? `: ${changes.join(", ")}` : ""}`,
+  return prisma.$transaction(async (tx) => {
+    const before = await tx.inventoryItem.findUniqueOrThrow({ where: { id: params.id } });
+    if (prep) await validatePrep(tx, params.id, prep);
+    if (prep !== undefined) await tx.prepIngredient.deleteMany({ where: { prepItemId: params.id } });
+
+    const item = await tx.inventoryItem.update({
+      where: { id: params.id },
+      data: {
+        ...body,
+        ...(prep === undefined
+          ? {}
+          : {
+              isPrep: !!prep,
+              batchYield: prep?.batchYield ?? null,
+              prepComponents: prep ? { create: prep.components } : undefined,
+            }),
+      },
+    });
+
+    const changes: string[] = [];
+    if (body.unitCost !== undefined && !before.unitCost.equals(item.unitCost)) {
+      changes.push(`unit cost ${before.unitCost.toFixed(2)} → ${item.unitCost.toFixed(2)}`);
+    }
+    if (body.trimLossPercent !== undefined && !before.trimLossPercent.equals(item.trimLossPercent)) {
+      changes.push(`trim loss ${before.trimLossPercent.toFixed(0)}% → ${item.trimLossPercent.toFixed(0)}%`);
+    }
+    if (prep !== undefined) changes.push(prep ? `batch recipe (${prep.components.length} ingredients)` : "no longer a prep item");
+    if (body.archived === false && before.archived) changes.push("restored");
+    await audit(
+      {
+        userId: session.user.id,
+        action: "inventory.update",
+        entity: "InventoryItem",
+        entityId: item.id,
+        summary: `Updated ${item.name}${changes.length ? `: ${changes.join(", ")}` : ""}`,
+      },
+      tx,
+    );
+    return item;
   });
-  return item;
 });
 
 export const DELETE = route<{ id: string }>("inventory:edit", async ({ params, session }) => {
@@ -37,15 +68,21 @@ export const DELETE = route<{ id: string }>("inventory:edit", async ({ params, s
     where: { id: params.id },
     include: {
       recipes: { include: { menuItem: { select: { name: true } } } },
+      usedInPreps: { include: { prepItem: { select: { name: true } } } },
+      modifierIngredients: { include: { modifier: { select: { name: true, menuItem: { select: { name: true } } } } } },
       _count: { select: { movements: true } },
     },
   });
 
-  if (item.recipes.length > 0) {
-    const names = item.recipes.map((r) => r.menuItem.name);
+  const names = [
+    ...item.recipes.map((r) => r.menuItem.name),
+    ...item.usedInPreps.map((p) => p.prepItem.name),
+    ...item.modifierIngredients.map((m) => `${m.modifier.menuItem.name} (${m.modifier.name})`),
+  ];
+  if (names.length > 0) {
     throw new ApiError(
       409,
-      `${item.name} is used in: ${names.slice(0, 5).join(", ")}${names.length > 5 ? "…" : ""}. Remove it from those recipes first.`,
+      `${item.name} is used in: ${names.slice(0, 5).join(", ")}${names.length > 5 ? "…" : ""}. Remove it from those first.`,
     );
   }
 

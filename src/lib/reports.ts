@@ -29,11 +29,12 @@ export async function getReport(
   { includeProfit }: { includeProfit: boolean },
 ) {
   const window = { gte: range.start, lte: range.end };
-  const [orders, voided, expenses, waste] = await Promise.all([
+  const [orders, voided, expenses, waste, refunds] = await Promise.all([
     prisma.order.findMany({
-      where: { status: "COMPLETED", createdAt: window },
+      // A sale counts on the day it was paid (an evening tab can be settled after midnight).
+      where: { status: "COMPLETED", paidAt: window },
       select: {
-        createdAt: true,
+        paidAt: true,
         subtotal: true,
         discount: true,
         tax: true,
@@ -42,6 +43,7 @@ export async function getReport(
         orderType: true,
         createdBy: { select: { name: true } },
         items: {
+          where: { voidedAt: null },
           select: {
             menuItemId: true,
             name: true,
@@ -73,6 +75,26 @@ export async function getReport(
           select: { quantity: true, unitCost: true },
         })
       : Promise.resolve([]),
+    // Refunds count on the day the money went back, against orders that still stand.
+    prisma.refund.findMany({
+      where: { createdAt: window, order: { status: "COMPLETED" } },
+      select: {
+        createdAt: true,
+        amount: true,
+        netAmount: true,
+        taxAmount: true,
+        method: true,
+        order: { select: { orderType: true, createdBy: { select: { name: true } } } },
+        lines: {
+          select: {
+            quantity: true,
+            amount: true,
+            cogs: true,
+            orderItem: { select: { menuItemId: true, name: true, menuItem: { select: { category: { select: { name: true } } } } } },
+          },
+        },
+      },
+    }),
   ]);
 
   const hourly = range.days.length === 1;
@@ -110,7 +132,8 @@ export async function getReport(
     collected += Number(o.total);
     cogs += orderCogs;
 
-    const key = hourly ? String(hourInZone(o.createdAt, timezone)) : ymdInZone(o.createdAt, timezone);
+    const when = o.paidAt!;
+    const key = hourly ? String(hourInZone(when, timezone)) : ymdInZone(when, timezone);
     const point = series.get(key);
     if (point) {
       point.netSales += net;
@@ -135,6 +158,37 @@ export async function getReport(
     }
   }
 
+  let refundNet = 0;
+  let refundTotal = 0;
+  for (const r of refunds) {
+    const net = Number(r.netAmount);
+    const amount = Number(r.amount);
+    const refundCogs = r.lines.reduce((s, l) => s + Number(l.cogs), 0);
+    refundNet += net;
+    refundTotal += amount;
+    tax -= Number(r.taxAmount);
+    tips -= Math.max(0, amount - net - Number(r.taxAmount));
+    collected -= amount;
+    cogs -= refundCogs;
+    const key = hourly ? String(hourInZone(r.createdAt, timezone)) : ymdInZone(r.createdAt, timezone);
+    const point = series.get(key);
+    if (point) {
+      point.netSales -= net;
+      point.cogs -= refundCogs;
+    }
+    bump(payments, r.method, -amount, 0);
+    bump(staff, r.order.createdBy.name, -net, 0);
+    bump(orderTypes, r.order.orderType, -net, 0);
+    for (const l of r.lines) {
+      bump(categories, l.orderItem.menuItem.category.name, -Number(l.amount), -l.quantity);
+      const it = items.get(l.orderItem.menuItemId) ?? { name: l.orderItem.name, qty: 0, revenue: 0, cogs: 0 };
+      it.qty -= l.quantity;
+      it.revenue -= Number(l.amount);
+      it.cogs -= Number(l.cogs);
+      items.set(l.orderItem.menuItemId, it);
+    }
+  }
+
   let expenseTotal = 0;
   const expenseCats = new Map<string, Bucket>();
   for (const e of expenses) {
@@ -148,7 +202,8 @@ export async function getReport(
   }
   const wasteCost = waste.reduce((s, m) => s + Math.abs(Number(m.quantity)) * Number(m.unitCost), 0);
 
-  const netSales = grossSales - discounts;
+  // Net sales: after discounts and refunds, before tax and tips.
+  const netSales = grossSales - discounts - refundNet;
   const grossProfit = netSales - cogs;
   const orderCount = orders.length;
 
@@ -169,6 +224,9 @@ export async function getReport(
     sales: {
       grossSales: round2(grossSales),
       discounts: round2(discounts),
+      refunds: round2(refundNet),
+      refundsPaid: round2(refundTotal),
+      refundCount: refunds.length,
       netSales: round2(netSales),
       tax: round2(tax),
       tips: round2(tips),

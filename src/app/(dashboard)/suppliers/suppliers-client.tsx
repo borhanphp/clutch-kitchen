@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Mail, Pencil, Phone, Plus, RotateCcw, Trash2, Truck, User } from "lucide-react";
 import { useApp } from "@/components/app-context";
@@ -22,6 +23,12 @@ type Supplier = {
   items: number;
   deliveries: number;
   lastDelivery: string | null;
+  openingBalance: number;
+  paymentTermsDays: number | null;
+  owed: number;
+  overdue: number;
+  credit: number;
+  hasHistory: boolean;
 };
 
 export function SuppliersClient({ suppliers }: { suppliers: Supplier[] }) {
@@ -31,6 +38,8 @@ export function SuppliersClient({ suppliers }: { suppliers: Supplier[] }) {
   const t = useT();
   const [editing, setEditing] = useState<Supplier | "new" | null>(null);
   const [removing, setRemoving] = useState<Supplier | null>(null);
+  const totalOwed = suppliers.reduce((s, x) => s + x.owed, 0);
+  const totalOverdue = suppliers.reduce((s, x) => s + x.overdue, 0);
 
   async function reactivate(s: Supplier) {
     const res = await api(`/api/suppliers/${s.id}`, { method: "PATCH", body: { active: true } });
@@ -43,7 +52,11 @@ export function SuppliersClient({ suppliers }: { suppliers: Supplier[] }) {
     <div>
       <PageHeader
         title={t("Suppliers")}
-        description={t("Who you buy from, and how to reach them.")}
+        description={
+          totalOwed > 0
+            ? `${t("You owe suppliers {amount}", { amount: fmt.money(totalOwed) })}${totalOverdue > 0 ? ` · ${t("{amount} overdue", { amount: fmt.money(totalOverdue) })}` : ""}`
+            : t("Who you buy from, and how to reach them.")
+        }
         actions={
           <Button icon={Plus} onClick={() => setEditing("new")}>
             {t("Supplier")}
@@ -58,7 +71,11 @@ export function SuppliersClient({ suppliers }: { suppliers: Supplier[] }) {
             <Card key={s.id} className={cn(!s.active && "opacity-60")}>
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <h2 className="font-semibold">{s.name}</h2>
+                  <h2 className="font-semibold">
+                    <Link href={`/suppliers/${s.id}`} className="hover:underline">
+                      {s.name}
+                    </Link>
+                  </h2>
                   <p className="text-[12.5px] text-muted">
                     {t("{items} stock item(s) · {deliveries} deliveries", { items: s.items, deliveries: s.deliveries })}
                     {s.lastDelivery ? ` · ${t("last {date}", { date: fmt.date(s.lastDelivery) })}` : ""}
@@ -90,6 +107,16 @@ export function SuppliersClient({ suppliers }: { suppliers: Supplier[] }) {
                 ) : null}
               </ul>
               {s.notes ? <p className="mt-2 text-[12.5px] text-muted">{s.notes}</p> : null}
+              <Link
+                href={`/suppliers/${s.id}`}
+                className="mt-3 flex items-center justify-between rounded-lg bg-sunken/60 px-3 py-2 text-[13px] hover:bg-sunken"
+              >
+                <span className="text-muted">{s.credit > 0 && s.owed === 0 ? t("In credit") : t("You owe")}</span>
+                <span className="num font-semibold">
+                  {s.credit > 0 && s.owed === 0 ? fmt.money(s.credit) : fmt.money(s.owed)}
+                  {s.overdue > 0 ? <span className="ml-2 text-[12px] font-medium text-bad">{t("{amount} overdue", { amount: fmt.money(s.overdue) })}</span> : null}
+                </span>
+              </Link>
               <div className="mt-4 flex gap-1.5 border-t border-line pt-3">
                 {s.active ? (
                   <>
@@ -97,7 +124,7 @@ export function SuppliersClient({ suppliers }: { suppliers: Supplier[] }) {
                       {t("Edit")}
                     </Button>
                     <Button size="sm" variant="ghost" icon={Trash2} onClick={() => setRemoving(s)}>
-                      {s.deliveries ? t("Deactivate") : t("Delete")}
+                      {s.hasHistory ? t("Deactivate") : t("Delete")}
                     </Button>
                   </>
                 ) : (
@@ -124,9 +151,9 @@ export function SuppliersClient({ suppliers }: { suppliers: Supplier[] }) {
       <ConfirmDialog
         open={!!removing}
         onClose={() => setRemoving(null)}
-        title={removing?.deliveries ? t("Deactivate {name}?", { name: removing?.name ?? "" }) : t("Delete {name}?", { name: removing?.name ?? "" })}
-        description={removing?.deliveries ? t("Suppliers with delivery history are kept for records and hidden from pickers.") : t("This supplier has no deliveries and will be deleted.")}
-        confirmLabel={removing?.deliveries ? t("Deactivate") : t("Delete")}
+        title={removing?.hasHistory ? t("Deactivate {name}?", { name: removing?.name ?? "" }) : t("Delete {name}?", { name: removing?.name ?? "" })}
+        description={removing?.hasHistory ? t("Suppliers with delivery history are kept for records and hidden from pickers.") : t("This supplier has no deliveries and will be deleted.")}
+        confirmLabel={removing?.hasHistory ? t("Deactivate") : t("Delete")}
         danger
         onConfirm={async () => {
           if (!removing) return;
@@ -141,7 +168,9 @@ export function SuppliersClient({ suppliers }: { suppliers: Supplier[] }) {
   );
 }
 
-function SupplierModal({ supplier, onClose, onSaved }: { supplier: Supplier | null; onClose: () => void; onSaved: () => void }) {
+export type EditableSupplier = Pick<Supplier, "id" | "name" | "contactName" | "phone" | "email" | "notes" | "openingBalance" | "paymentTermsDays">;
+
+export function SupplierModal({ supplier, onClose, onSaved }: { supplier: EditableSupplier | null; onClose: () => void; onSaved: () => void }) {
   const toast = useToast();
   const t = useT();
   const [form, setForm] = useState({
@@ -150,13 +179,20 @@ function SupplierModal({ supplier, onClose, onSaved }: { supplier: Supplier | nu
     phone: supplier?.phone ?? "",
     email: supplier?.email ?? "",
     notes: supplier?.notes ?? "",
+    openingBalance: supplier?.openingBalance ? String(supplier.openingBalance) : "",
+    paymentTermsDays: supplier?.paymentTermsDays != null ? String(supplier.paymentTermsDays) : "",
   });
   const [busy, setBusy] = useState(false);
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
-    const res = supplier ? await api(`/api/suppliers/${supplier.id}`, { method: "PATCH", body: form }) : await api("/api/suppliers", { body: form });
+    const body = {
+      ...form,
+      openingBalance: Number(form.openingBalance) || 0,
+      paymentTermsDays: form.paymentTermsDays.trim() === "" ? null : Math.round(Number(form.paymentTermsDays)),
+    };
+    const res = supplier ? await api(`/api/suppliers/${supplier.id}`, { method: "PATCH", body }) : await api("/api/suppliers", { body });
     setBusy(false);
     if (!res.ok) return toast.error(res.error);
     toast.success(supplier ? t("Supplier updated") : t("Supplier added"));
@@ -177,6 +213,12 @@ function SupplierModal({ supplier, onClose, onSaved }: { supplier: Supplier | nu
         </Field>
         <Field label={t("Email")} className="sm:col-span-2">
           <Input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+        </Field>
+        <Field label={t("Payment terms (days)")} hint={t("Unpaid deliveries fall due this many days after they arrive. Empty: due on delivery.")}>
+          <Input type="number" min="0" max="365" step="1" placeholder="0" value={form.paymentTermsDays} onChange={(e) => setForm({ ...form, paymentTermsDays: e.target.value })} />
+        </Field>
+        <Field label={t("Opening balance")} hint={t("What you already owed them before using this app.")}>
+          <Input type="number" min="0" step="any" placeholder="0" value={form.openingBalance} onChange={(e) => setForm({ ...form, openingBalance: e.target.value })} />
         </Field>
         <Field label={t("Notes")} className="sm:col-span-2" hint={t("Delivery days, payment terms, minimum order…")}>
           <TextArea rows={3} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} maxLength={500} />

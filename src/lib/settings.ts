@@ -16,6 +16,12 @@ export type AppSettings = {
   allowNegativeStock: boolean;
   stockDeductionMode: StockDeductionMode;
   language: Lang;
+  requireShift: boolean;
+  loyaltyEnabled: boolean;
+  loyaltySpendPerPoint: number;
+  loyaltyPointValue: number;
+  loyaltyMinRedeem: number;
+  expiryWarnDays: number;
 };
 
 function defaultTimezone() {
@@ -78,5 +84,11 @@ export const getSettings = cache(async (): Promise<AppSettings> => {
     allowNegativeStock: row.allowNegativeStock,
     stockDeductionMode: row.stockDeductionMode,
     language: isLang(row.language) ? row.language : "en",
+    requireShift: row.requireShift,
+    loyaltyEnabled: row.loyaltyEnabled,
+    loyaltySpendPerPoint: Number(row.loyaltySpendPerPoint),
+    loyaltyPointValue: Number(row.loyaltyPointValue),
+    loyaltyMinRedeem: row.loyaltyMinRedeem,
+    expiryWarnDays: row.expiryWarnDays,
   };
 });

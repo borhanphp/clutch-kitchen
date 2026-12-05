@@ -4,6 +4,7 @@ import { ApiError, parseBody, route } from "@/lib/api";
 import { audit } from "@/lib/audit";
 import { lockInventoryItem, round4 } from "@/lib/inventory";
 import { getSettings } from "@/lib/settings";
+import { recordStockCount } from "@/lib/stock-count";
 
 const schema = z.discriminatedUnion("mode", [
   z.object({
@@ -25,6 +26,14 @@ const schema = z.discriminatedUnion("mode", [
 
 export const POST = route<{ id: string }>("inventory:edit", async ({ req, params, session }) => {
   const body = await parseBody(req, schema);
+  // A one-item count is a stock take like any other, so it shows up in count history and variance.
+  if (body.mode === "count") {
+    await recordStockCount(
+      { note: body.note, lines: [{ inventoryItemId: params.id, counted: body.quantity }] },
+      session.user.id,
+    );
+    return prisma.inventoryItem.findUniqueOrThrow({ where: { id: params.id } });
+  }
   const settings = await getSettings();
 
   return prisma.$transaction(async (tx) => {
@@ -32,14 +41,7 @@ export const POST = route<{ id: string }>("inventory:edit", async ({ req, params
     if (item.archived) throw new ApiError(409, "This item is archived");
     const current = Number(item.quantity);
 
-    const delta = round4(
-      body.mode === "count"
-        ? body.quantity - current
-        : body.mode === "waste"
-          ? -body.quantity
-          : body.quantity,
-    );
-    if (delta === 0) throw new ApiError(400, "The count matches the current stock");
+    const delta = round4(body.mode === "waste" ? -body.quantity : body.quantity);
     const next = round4(current + delta);
     if (next < 0 && !settings.allowNegativeStock) {
       throw new ApiError(409, `Only ${current} ${item.unit} of ${item.name} in stock`);
@@ -49,8 +51,7 @@ export const POST = route<{ id: string }>("inventory:edit", async ({ req, params
       where: { id: item.id },
       data: { quantity: next },
     });
-    const note =
-      body.note || (body.mode === "count" ? `Stock count: ${body.quantity} ${item.unit}` : null);
+    const note = body.note || null;
     await tx.stockMovement.create({
       data: {
         inventoryItemId: item.id,

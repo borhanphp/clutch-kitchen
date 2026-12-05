@@ -22,6 +22,10 @@ export type StockRow = StockItemInput & {
   voidReturned: number;
   wasted: number;
   adjusted: number;
+  // Prep batches: made (prep items) minus used as ingredients (raw items). Net, signed.
+  prep: number;
+  // Stock-take corrections: counted minus expected. Negative is unexplained loss.
+  countVariance: number;
   closing: number;
   closingValue: number;
 };
@@ -54,6 +58,8 @@ export function buildStockRows(
         voidReturned: round4(t.VOID_RETURN ?? 0),
         wasted: used(t.WASTE),
         adjusted: round4(t.ADJUSTMENT ?? 0),
+        prep: round4((t.PREP_IN ?? 0) + (t.PREP_OUT ?? 0)),
+        countVariance: round4(t.COUNT ?? 0),
         closing,
         closingValue: round2(Math.max(closing, 0) * item.unitCost),
       };
@@ -65,7 +71,7 @@ export type StockReport = Awaited<ReturnType<typeof getStockReport>>;
 
 export async function getStockReport(range: ResolvedRange) {
   const window = { gte: range.start, lte: range.end };
-  const [items, after, inside, posSold, manualLogs, recipeItems] = await Promise.all([
+  const [items, after, inside, posSold, manualLogs, recipeItems, inMeals] = await Promise.all([
     prisma.inventoryItem.findMany({ orderBy: { name: "asc" } }),
     prisma.stockMovement.groupBy({
       by: ["inventoryItemId"],
@@ -79,7 +85,12 @@ export async function getStockReport(range: ResolvedRange) {
     }),
     prisma.orderItem.groupBy({
       by: ["menuItemId"],
-      where: { order: { status: "COMPLETED", createdAt: window }, menuItem: { recipes: { some: {} } } },
+      // Stock leaves when food is sent, so open tabs count too; cancelled lines gave theirs back.
+      where: {
+        voidedAt: null,
+        order: { status: { in: ["COMPLETED", "OPEN"] }, createdAt: window },
+        menuItem: { recipes: { some: {} } },
+      },
       _sum: { quantity: true },
     }),
     prisma.usageLog.findMany({
@@ -87,6 +98,14 @@ export async function getStockReport(range: ResolvedRange) {
       select: { menuItemId: true, name: true, quantity: true },
     }),
     prisma.menuItem.findMany({ where: { recipes: { some: {} } }, select: { id: true, name: true } }),
+    // Dishes sold inside set meals take their own recipe's stock.
+    prisma.orderItemComponent.findMany({
+      where: {
+        menuItem: { recipes: { some: {} } },
+        orderItem: { voidedAt: null, order: { status: { in: ["COMPLETED", "OPEN"] }, createdAt: window } },
+      },
+      select: { menuItemId: true, name: true, quantity: true, orderItem: { select: { quantity: true } } },
+    }),
   ]);
 
   const afterRange = new Map(after.map((a) => [a.inventoryItemId, Number(a._sum.quantity ?? 0)]));
@@ -116,6 +135,12 @@ export async function getStockReport(range: ResolvedRange) {
   for (const p of posSold) {
     menuUsage.set(p.menuItemId, { name: names.get(p.menuItemId) ?? "Unknown item", pos: p._sum.quantity ?? 0, manual: 0 });
   }
+  for (const c of inMeals) {
+    const key = c.menuItemId!;
+    const row = menuUsage.get(key) ?? { name: names.get(key) ?? c.name, pos: 0, manual: 0 };
+    row.pos += c.quantity * c.orderItem.quantity;
+    menuUsage.set(key, row);
+  }
   for (const l of manualLogs) {
     const key = l.menuItemId ?? `deleted:${l.name}`;
     const row = menuUsage.get(key) ?? { name: l.name, pos: 0, manual: 0 };
@@ -131,6 +156,7 @@ export async function getStockReport(range: ResolvedRange) {
       purchasedValue: round2(rows.reduce((s, r) => s + r.purchased * r.unitCost, 0)),
       usedValue: round2(rows.reduce((s, r) => s + (r.posUsed + r.manualUsed) * r.unitCost, 0)),
       wasteValue: round2(rows.reduce((s, r) => s + r.wasted * r.unitCost, 0)),
+      countVarianceValue: round2(rows.reduce((s, r) => s + r.countVariance * r.unitCost, 0)),
       lowCount: rows.filter((r) => !r.archived && r.closing <= r.reorderLevel).length,
     },
     menuItems: [...menuUsage.values()].sort((a, b) => b.pos + b.manual - (a.pos + a.manual)),
