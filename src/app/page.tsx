@@ -6,6 +6,7 @@ import { getSession } from "@/lib/session";
 import { cn } from "@/lib/format";
 import { Alpona, RickshawBorder } from "./_landing/art";
 import { HandiDemo } from "./_landing/handi-demo";
+import { MetaPixel } from "./_landing/meta-pixel";
 import { ThemeSwitch } from "./_landing/theme-switch";
 import s from "./_landing/landing.module.css";
 
@@ -61,6 +62,7 @@ export default async function LandingPage() {
 
   return (
     <div lang="bn" className={cn(anek.variable, s.page)}>
+      <MetaPixel />
       <a href="#main" className={s.skip}>
         মূল লেখায় যান
       </a>
