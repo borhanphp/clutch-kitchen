@@ -41,6 +41,8 @@ export type StorefrontItem = {
   // Before a running special, when one applies.
   regularPrice: number | null;
   specialName: string | null;
+  // The dish's photo (a SiteImage id), shown on the restaurant website.
+  imageId: string | null;
   modifiers: { id: string; name: string; kind: "ADD" | "REMOVE"; price: number }[];
 };
 
@@ -61,6 +63,7 @@ export async function storefrontMenu(branchId: string, settings: AppSettings) {
             description: true,
             price: true,
             categoryId: true,
+            imageId: true,
             modifiers: { orderBy: { sortOrder: "asc" }, select: { id: true, name: true, kind: true, price: true } },
           },
         },
@@ -86,6 +89,7 @@ export async function storefrontMenu(branchId: string, settings: AppSettings) {
             price: now.price,
             regularPrice: now.special ? list : null,
             specialName: now.special?.name ?? null,
+            imageId: i.imageId,
             modifiers: i.modifiers.map((m) => ({ id: m.id, name: m.name, kind: m.kind, price: Number(m.price) })),
           };
         }),

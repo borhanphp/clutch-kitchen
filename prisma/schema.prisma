@@ -139,6 +139,9 @@ model Organization {
   setting             Setting?
   categories          Category[]
   menuItems           MenuItem[]
+  siteImages          SiteImage[]
+  siteBanners         SiteBanner[]
+  siteSections        SiteSection[]
   priceRules          PriceRule[]
   priceRuleTargets    PriceRuleTarget[]
   comboSlots          ComboSlot[]
@@ -386,8 +389,83 @@ model MenuItem {
   soldInCombos   OrderItemComponent[]
   specials       PriceRuleTarget[]
   branches       BranchMenuItem[]
+  // The dish's photo on the restaurant website.
+  imageId        String?
+  image          SiteImage?           @relation(fields: [imageId], references: [id], onDelete: SetNull)
 
   @@unique([categoryId, name])
+}
+
+// A picture for the restaurant website (banners and dish photos). Kept in the database so it travels
+// with the restaurant's data and needs no separate file store; the browser shrinks it before upload.
+model SiteImage {
+  id             String       @id @default(cuid())
+  organizationId String       @default("")
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  mime           String
+  width          Int
+  height         Int
+  data           Bytes
+  createdAt      DateTime     @default(now())
+  banners        SiteBanner[]
+  menuItems      MenuItem[]
+
+  @@index([organizationId])
+}
+
+// A slide in the banner at the top of the restaurant website's home page.
+model SiteBanner {
+  id             String       @id @default(cuid())
+  organizationId String       @default("")
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  imageId        String
+  image          SiteImage    @relation(fields: [imageId], references: [id], onDelete: Restrict)
+  title          String?
+  subtitle       String?
+  buttonText     String?
+  // What the button opens: "menu", "category:<id>" or "dish:<id>".
+  link           String       @default("menu")
+  sortOrder      Int          @default(0)
+  active         Boolean      @default(true)
+  createdAt      DateTime     @default(now())
+
+  @@index([organizationId, sortOrder])
+}
+
+enum SiteSectionKind {
+  // Dishes the restaurant picks by hand.
+  PICKED
+  // Every dish in one menu category.
+  CATEGORY
+  // Dishes with a special running right now.
+  SPECIALS
+  // The best sellers of the last 30 days.
+  POPULAR
+}
+
+enum SiteSectionLayout {
+  // One row that scrolls sideways.
+  ROW
+  // A grid of cards.
+  GRID
+}
+
+// A row of dishes on the restaurant website's home page, such as "Chef's picks" or "Today's deals".
+model SiteSection {
+  id             String            @id @default(cuid())
+  organizationId String            @default("")
+  organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  title          String
+  subtitle       String?
+  kind           SiteSectionKind   @default(PICKED)
+  categoryId     String?
+  itemIds        String[]          @default([])
+  layout         SiteSectionLayout @default(ROW)
+  sortOrder      Int               @default(0)
+  active         Boolean           @default(true)
+  createdAt      DateTime          @default(now())
+
+  @@index([organizationId, sortOrder])
 }
 
 enum PriceRuleType {

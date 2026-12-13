@@ -24,6 +24,7 @@ import {
   LogOut,
   Menu as MenuIcon,
   Moon,
+  PanelsTopLeft,
   ReceiptText,
   Settings,
   ShieldCheck,
@@ -66,6 +67,7 @@ const groups: { label: string; items: NavItem[] }[] = [
     label: "Back of house",
     items: [
       { href: "/menu", label: "Menu", icon: UtensilsCrossed, capability: "menu:view" },
+      { href: "/website", label: "Website", icon: PanelsTopLeft, capability: "menu:edit", feature: "storefront" },
       { href: "/inventory", label: "Inventory", icon: Boxes, capability: "inventory:view" },
       { href: "/manual-usage", label: "Manual usage", icon: CookingPot, capability: "inventory:usage" },
       { href: "/purchases/orders", label: "Purchase orders", icon: FileText, capability: "inventory:view" },
