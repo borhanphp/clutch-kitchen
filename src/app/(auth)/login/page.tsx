@@ -28,8 +28,8 @@ export default async function LoginPage({
     <I18nProvider lang="bn">
       <div lang="bn" className="grid min-h-screen lg:grid-cols-[1.1fr_1fr]">
         <div className="relative hidden overflow-hidden bg-ink p-12 text-on-ink lg:flex lg:flex-col lg:justify-between">
-          <div className="absolute -right-24 -top-24 size-[420px] rounded-full bg-ember-500/25 blur-3xl" />
-          <div className="absolute -bottom-32 left-10 size-[360px] rounded-full bg-chart-1/15 blur-3xl" />
+          <div className="absolute -right-24 -top-24 size-105 rounded-full bg-ember-500/25 blur-3xl" />
+          <div className="absolute -bottom-32 left-10 size-90 rounded-full bg-chart-1/15 blur-3xl" />
           <p className="relative text-sm font-medium text-on-ink/70">Clutch Kitchen</p>
           <div className="relative max-w-md">
             <h2 className="text-[40px] font-semibold leading-[1.15] tracking-[-0.02em]">রান্না আপনার, হিসাব আমাদের।</h2>
