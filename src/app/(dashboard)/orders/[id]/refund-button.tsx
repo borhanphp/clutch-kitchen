@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { Minus, Plus, Undo2 } from "lucide-react";
 import { Modal } from "@/components/modal";
 import { Button, Field, Input, TextArea } from "@/components/ui";
@@ -28,6 +27,7 @@ export function RefundButton({
   order,
   items,
   defaultMethod,
+  methodLeft,
   hasStock,
 }: {
   orderId: string;
@@ -35,9 +35,10 @@ export function RefundButton({
   order: RefundOrder;
   items: RefundItem[];
   defaultMethod: Method;
+  /** What can still be paid back by each method: what was paid that way, less earlier refunds that way. */
+  methodLeft: Record<Method, number>;
   hasStock: boolean;
 }) {
-  const router = useRouter();
   const toast = useToast();
   const { fmt } = useApp();
   const t = useT();
@@ -54,7 +55,10 @@ export function RefundButton({
   const picks = items.filter((i) => (qty[i.id] ?? 0) > 0).map((i) => ({ ...i, quantity: qty[i.id] }));
   const suggested = suggestRefund(order, picks);
   const amount = typed !== null ? Number(typed) || 0 : suggested;
-  const tooMuch = amount > max + 0.004;
+  // No more back by a method than came in that way (cash especially: the drawer has to add up).
+  const methodMax = Math.min(max, methodLeft[method]);
+  const tooMuch = amount > methodMax + 0.004;
+  const methodLabel = t(METHODS.find((m) => m.id === method)!.label);
   const invalid = !(amount > 0) || tooMuch || reason.trim().length < 3;
 
   function reset() {
@@ -79,17 +83,17 @@ export function RefundButton({
         reason,
         restock: restock && picks.length > 0,
       },
+      refresh: true,
     });
     setBusy(false);
     if (!res.ok) return toast.error(res.error);
     toast.success(
       res.data.pointsBack
-        ? t("Refunded {amount} · {n} points taken back", { amount: fmt.money(amount), n: res.data.pointsBack })
+        ? t(res.data.pointsBack === 1 ? "Refunded {amount} · {n} point taken back" : "Refunded {amount} · {n} points taken back", { amount: fmt.money(amount), n: res.data.pointsBack })
         : t("Refunded {amount}", { amount: fmt.money(amount) }),
     );
     setOpen(false);
     reset();
-    router.refresh();
   }
 
   return (
@@ -160,7 +164,9 @@ export function RefundButton({
               label={t("Amount to refund")}
               hint={
                 tooMuch
-                  ? t("At most {amount}.", { amount: fmt.money(max) })
+                  ? methodLeft[method] < max
+                    ? t("Only {amount} was paid by {method}.", { amount: fmt.money(methodLeft[method]), method: methodLabel })
+                    : t("At most {amount}.", { amount: fmt.money(max) })
                   : picks.length
                     ? t("Suggested {amount}: their share of the bill after discount, with tax.", { amount: fmt.money(suggested) })
                     : undefined
@@ -170,7 +176,7 @@ export function RefundButton({
                 type="number"
                 min="0.01"
                 step="0.01"
-                max={max}
+                max={methodMax}
                 value={typed ?? (suggested ? suggested.toFixed(2) : "")}
                 onChange={(e) => setTyped(e.target.value)}
                 className={cn("num", tooMuch && "border-bad")}
@@ -183,7 +189,12 @@ export function RefundButton({
                     key={m.id}
                     type="button"
                     onClick={() => setMethod(m.id)}
-                    className={cn("rounded-md py-1.5 text-[13px] font-medium", method === m.id ? "bg-surface text-ink shadow-sm" : "text-muted")}
+                    disabled={methodLeft[m.id] <= 0}
+                    title={methodLeft[m.id] <= 0 ? t("Nothing was paid this way") : undefined}
+                    className={cn(
+                      "rounded-md py-1.5 text-[13px] font-medium disabled:cursor-not-allowed disabled:opacity-40",
+                      method === m.id ? "bg-surface text-ink shadow-sm" : "text-muted",
+                    )}
                   >
                     {t(m.label)}
                   </button>

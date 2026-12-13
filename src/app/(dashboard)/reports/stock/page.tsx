@@ -77,7 +77,7 @@ export default async function StockReportPage({
       ) : null}
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-        <Stat emphasis label={t("Stock value at close")} value={fmt.money(report.totals.closingValue)} sub={report.totals.lowCount ? t("{n} item(s) at or below reorder level", { n: report.totals.lowCount }) : t("Nothing below reorder level")} />
+        <Stat emphasis label={t("Stock value at close")} value={fmt.money(report.totals.closingValue)} sub={report.totals.lowCount ? t(report.totals.lowCount === 1 ? "{n} item at or below reorder level" : "{n} items at or below reorder level", { n: report.totals.lowCount }) : t("Nothing below reorder level")} />
         <Stat label={t("Purchased")} value={fmt.money(report.totals.purchasedValue)} sub={t("At current unit cost")} />
         <Stat label={t("Used (POS + manual)")} value={fmt.money(report.totals.usedValue)} sub={t("At current unit cost")} />
         <Stat label={t("Waste")} value={fmt.money(report.totals.wasteValue)} sub={t("At current unit cost")} />

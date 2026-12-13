@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
 import { CookingPot, Info, Undo2 } from "lucide-react";
 import { useApp } from "@/components/app-context";
 import { useToast } from "@/components/toast";
@@ -53,7 +52,6 @@ export function ManualUsageClient({
   allowNegative: boolean;
   canUndo: boolean;
 }) {
-  const router = useRouter();
   const toast = useToast();
   const { fmt, can } = useApp();
   const t = useT();
@@ -89,13 +87,12 @@ export function ManualUsageClient({
     e.preventDefault();
     if (!selected || !validQty) return;
     setBusy(true);
-    const res = await api("/api/usage", { body: { menuItemId, quantity: n, note: note || undefined } });
+    const res = await api("/api/usage", { body: { menuItemId, quantity: n, note: note || undefined }, refresh: true });
     setBusy(false);
     if (!res.ok) return toast.error(res.error);
     toast.success(t("Recorded {n} × {name}. Stock updated.", { n, name: selected.name }));
     setQuantity("");
     setNote("");
-    router.refresh();
   }
 
   return (
@@ -262,11 +259,10 @@ export function ManualUsageClient({
         danger
         onConfirm={async () => {
           if (!undoing) return;
-          const res = await api(`/api/usage/${undoing.id}`, { method: "DELETE" });
+          const res = await api(`/api/usage/${undoing.id}`, { method: "DELETE", refresh: true });
           if (!res.ok) return toast.error(res.error);
           toast.success(t("Entry undone. Ingredients returned to stock."));
           setUndoing(null);
-          router.refresh();
         }}
       />
     </div>

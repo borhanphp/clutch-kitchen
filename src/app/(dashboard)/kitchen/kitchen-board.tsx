@@ -133,12 +133,16 @@ export function KitchenBoard({ initial }: { initial: KitchenTicket[] }) {
                         </div>
                         <ul className="mt-3 space-y-1.5 border-t border-line pt-2.5">
                           {ticket.items.map((i) => (
-                            <li key={i.id} className={cn("text-[14px]", i.voided && "text-faint line-through")}>
+                            <li key={i.id} className={cn("text-[14px]", (i.voided || i.fullyRefunded) && "text-faint line-through")}>
                               <span className="num mr-1.5 font-semibold">{i.quantity}×</span>
                               {i.name}
-                              {i.voided ? (
+                              {i.voided || i.fullyRefunded ? (
                                 <span className="ml-2 rounded bg-bad-bg px-1 text-[11px] font-semibold text-bad no-underline">
-                                  {t("Cancelled")}
+                                  {i.voided ? t("Cancelled") : t("Refunded")}
+                                </span>
+                              ) : i.refunded ? (
+                                <span className="num ml-2 rounded bg-warn-bg px-1 text-[11px] font-semibold text-warn">
+                                  {t("{n} refunded", { n: i.refunded })}
                                 </span>
                               ) : null}
                               {i.components.map((c, idx) => (

@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { Mail, Pencil, Phone, Plus, RotateCcw, Trash2, Truck, User } from "lucide-react";
 import { useApp } from "@/components/app-context";
 import { useToast } from "@/components/toast";
@@ -11,6 +10,7 @@ import { Badge, Button, Card, EmptyState, Field, Input, PageHeader, TextArea } f
 import { api } from "@/lib/client-api";
 import { cn } from "@/lib/format";
 import { useT } from "@/components/i18n-provider";
+import { phoneProblem } from "@/lib/phone";
 
 type Supplier = {
   id: string;
@@ -32,7 +32,6 @@ type Supplier = {
 };
 
 export function SuppliersClient({ suppliers }: { suppliers: Supplier[] }) {
-  const router = useRouter();
   const toast = useToast();
   const { fmt } = useApp();
   const t = useT();
@@ -42,10 +41,9 @@ export function SuppliersClient({ suppliers }: { suppliers: Supplier[] }) {
   const totalOverdue = suppliers.reduce((s, x) => s + x.overdue, 0);
 
   async function reactivate(s: Supplier) {
-    const res = await api(`/api/suppliers/${s.id}`, { method: "PATCH", body: { active: true } });
+    const res = await api(`/api/suppliers/${s.id}`, { method: "PATCH", body: { active: true }, refresh: true });
     if (!res.ok) return toast.error(res.error);
     toast.success(t("{name} reactivated", { name: s.name }));
-    router.refresh();
   }
 
   return (
@@ -77,7 +75,8 @@ export function SuppliersClient({ suppliers }: { suppliers: Supplier[] }) {
                     </Link>
                   </h2>
                   <p className="text-[12.5px] text-muted">
-                    {t("{items} stock item(s) · {deliveries} deliveries", { items: s.items, deliveries: s.deliveries })}
+                    {t(s.items === 1 ? "{n} stock item" : "{n} stock items", { n: s.items })} ·{" "}
+                    {t(s.deliveries === 1 ? "{n} delivery" : "{n} deliveries", { n: s.deliveries })}
                     {s.lastDelivery ? ` · ${t("last {date}", { date: fmt.date(s.lastDelivery) })}` : ""}
                   </p>
                 </div>
@@ -144,7 +143,6 @@ export function SuppliersClient({ suppliers }: { suppliers: Supplier[] }) {
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);
-            router.refresh();
           }}
         />
       ) : null}
@@ -157,11 +155,10 @@ export function SuppliersClient({ suppliers }: { suppliers: Supplier[] }) {
         danger
         onConfirm={async () => {
           if (!removing) return;
-          const res = await api(`/api/suppliers/${removing.id}`, { method: "DELETE" });
+          const res = await api(`/api/suppliers/${removing.id}`, { method: "DELETE", refresh: true });
           if (!res.ok) return toast.error(res.error);
           toast.success(t("{name} removed", { name: removing.name }));
           setRemoving(null);
-          router.refresh();
         }}
       />
     </div>
@@ -182,6 +179,7 @@ export function SupplierModal({ supplier, onClose, onSaved }: { supplier: Editab
     openingBalance: supplier?.openingBalance ? String(supplier.openingBalance) : "",
     paymentTermsDays: supplier?.paymentTermsDays != null ? String(supplier.paymentTermsDays) : "",
   });
+  const phoneError = phoneProblem(form.phone);
   const [busy, setBusy] = useState(false);
 
   async function save(e: React.FormEvent) {
@@ -192,7 +190,7 @@ export function SupplierModal({ supplier, onClose, onSaved }: { supplier: Editab
       openingBalance: Number(form.openingBalance) || 0,
       paymentTermsDays: form.paymentTermsDays.trim() === "" ? null : Math.round(Number(form.paymentTermsDays)),
     };
-    const res = supplier ? await api(`/api/suppliers/${supplier.id}`, { method: "PATCH", body }) : await api("/api/suppliers", { body });
+    const res = supplier ? await api(`/api/suppliers/${supplier.id}`, { method: "PATCH", body, refresh: true }) : await api("/api/suppliers", { body, refresh: true });
     setBusy(false);
     if (!res.ok) return toast.error(res.error);
     toast.success(supplier ? t("Supplier updated") : t("Supplier added"));
@@ -208,7 +206,7 @@ export function SupplierModal({ supplier, onClose, onSaved }: { supplier: Editab
         <Field label={t("Contact person")}>
           <Input value={form.contactName} onChange={(e) => setForm({ ...form, contactName: e.target.value })} maxLength={80} />
         </Field>
-        <Field label={t("Phone")}>
+        <Field label={t("Phone")} error={phoneError ? t(phoneError) : null}>
           <Input type="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} maxLength={40} />
         </Field>
         <Field label={t("Email")} className="sm:col-span-2">
@@ -227,7 +225,7 @@ export function SupplierModal({ supplier, onClose, onSaved }: { supplier: Editab
           <Button type="button" variant="secondary" onClick={onClose}>
             {t("Cancel")}
           </Button>
-          <Button type="submit" disabled={busy}>
+          <Button type="submit" disabled={busy || !!phoneError}>
             {busy ? t("Saving…") : t("Save")}
           </Button>
         </div>

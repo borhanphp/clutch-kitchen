@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { useToast } from "@/components/toast";
 import { Button, Card, CardHeader, Field, Input } from "@/components/ui";
 import { api } from "@/lib/client-api";
@@ -11,7 +10,6 @@ import { ThemePicker } from "@/components/theme-picker";
 const PASSWORD_MIN = 8;
 
 export function AccountForms({ name: initialName }: { name: string }) {
-  const router = useRouter();
   const toast = useToast();
   const t = useT();
   const [name, setName] = useState(initialName);
@@ -21,11 +19,10 @@ export function AccountForms({ name: initialName }: { name: string }) {
   async function saveName(e: React.FormEvent) {
     e.preventDefault();
     setBusy("name");
-    const res = await api("/api/account", { method: "PATCH", body: { name } });
+    const res = await api("/api/account", { method: "PATCH", body: { name }, refresh: true });
     setBusy(null);
     if (!res.ok) return toast.error(res.error);
     toast.success(t("Name updated"));
-    router.refresh();
   }
 
   async function savePassword(e: React.FormEvent) {

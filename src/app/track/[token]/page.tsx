@@ -1,12 +1,10 @@
 import { notFound } from "next/navigation";
 import { CheckCircle2, ChefHat, Phone, XCircle } from "lucide-react";
-import { prisma } from "@/lib/prisma";
 import { getTenant } from "@/lib/tenant";
 import { getSettings } from "@/lib/settings";
 import { getT } from "@/lib/i18n-server";
 import { cn, makeFormatter } from "@/lib/format";
-import { isMultiBranch } from "@/lib/branch";
-import { orderRef } from "@/lib/order-ref";
+import { guestOrderStatus } from "@/lib/guest-orders";
 import { AutoRefresh } from "./auto-refresh";
 
 export const dynamic = "force-dynamic";
@@ -15,28 +13,10 @@ export const metadata = { robots: { index: false } };
 // A guest's link to their online order. The token is unguessable; it is the only key to the page.
 export default async function TrackPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
-  if (!(await getTenant()) || !/^[A-Za-z0-9_-]{20,40}$/.test(token)) notFound();
-  const order = await prisma.order.findUnique({
-    where: { publicToken: token },
-    select: {
-      orderNumber: true,
-      status: true,
-      kitchenStatus: true,
-      orderType: true,
-      acceptedAt: true,
-      voidReason: true,
-      subtotal: true,
-      tax: true,
-      deliveryFee: true,
-      total: true,
-      deliveryAddress: true,
-      createdAt: true,
-      branch: { select: { name: true, code: true, phone: true } },
-      items: { where: { voidedAt: null }, select: { name: true, quantity: true, lineTotal: true } },
-    },
-  });
+  if (!(await getTenant())) notFound();
+  const order = await guestOrderStatus(token);
   if (!order) notFound();
-  const [settings, t, multi] = await Promise.all([getSettings(), getT(), isMultiBranch()]);
+  const [settings, t] = await Promise.all([getSettings(), getT()]);
   const fmt = makeFormatter(settings);
   const phone = order.branch.phone ?? settings.phone;
 
@@ -48,16 +28,7 @@ export default async function TrackPage({ params }: { params: Promise<{ token: s
     { key: "ready", label: delivery ? t("On the way") : t("Ready for pickup") },
     { key: "done", label: delivery ? t("Delivered") : t("Picked up") },
   ];
-  const reached =
-    order.status === "COMPLETED"
-      ? 4
-      : order.kitchenStatus === "READY" || order.kitchenStatus === "SERVED"
-        ? 3
-        : order.kitchenStatus === "PREPARING"
-          ? 2
-          : order.acceptedAt
-            ? 1
-            : 0;
+  const reached = order.stage;
   const final = order.status !== "OPEN";
 
   return (
@@ -72,7 +43,7 @@ export default async function TrackPage({ params }: { params: Promise<{ token: s
           <p className="text-[13px] text-muted">{order.branch.name}</p>
         </div>
       </div>
-      <h1 className="text-2xl font-semibold tracking-tight">{t("Order {ref}", { ref: orderRef(order.orderNumber, multi ? order.branch.code : null) })}</h1>
+      <h1 className="text-2xl font-semibold tracking-tight">{t("Order {ref}", { ref: order.ref })}</h1>
       <p className="text-[13px] text-muted">{fmt.dateTime(order.createdAt)}</p>
 
       {order.status === "VOIDED" ? (
@@ -105,26 +76,26 @@ export default async function TrackPage({ params }: { params: Promise<{ token: s
               <span>
                 {i.quantity}× {i.name}
               </span>
-              <span className="num">{fmt.money(Number(i.lineTotal))}</span>
+              <span className="num">{fmt.money(i.lineTotal)}</span>
             </li>
           ))}
         </ul>
         <dl className="mt-2 space-y-0.5 border-t border-line pt-2 text-[13.5px]">
-          {Number(order.tax) ? (
+          {order.tax ? (
             <div className="flex justify-between text-muted">
               <dt>{t("Tax")}</dt>
-              <dd className="num">{fmt.money(Number(order.tax))}</dd>
+              <dd className="num">{fmt.money(order.tax)}</dd>
             </div>
           ) : null}
-          {Number(order.deliveryFee) ? (
+          {order.deliveryFee ? (
             <div className="flex justify-between text-muted">
               <dt>{t("Delivery")}</dt>
-              <dd className="num">{fmt.money(Number(order.deliveryFee))}</dd>
+              <dd className="num">{fmt.money(order.deliveryFee)}</dd>
             </div>
           ) : null}
           <div className="flex justify-between font-semibold">
             <dt>{order.status === "COMPLETED" ? t("Paid") : t("To pay")}</dt>
-            <dd className="num">{fmt.money(Number(order.total))}</dd>
+            <dd className="num">{fmt.money(order.total)}</dd>
           </div>
         </dl>
         {order.deliveryAddress ? <p className="mt-2 text-[13px] text-muted">{order.deliveryAddress}</p> : null}

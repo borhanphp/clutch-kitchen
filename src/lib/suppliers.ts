@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { phoneProblem } from "@/lib/phone";
 
 const optional = (max: number) =>
   z
@@ -12,7 +13,10 @@ const optional = (max: number) =>
 export const supplierSchema = z.object({
   name: z.string().trim().min(1).max(80),
   contactName: optional(80),
-  phone: optional(40),
+  phone: optional(40).superRefine((v, ctx) => {
+    const problem = v ? phoneProblem(v) : null;
+    if (problem) ctx.addIssue({ code: "custom", message: problem });
+  }),
   email: z
     .union([z.literal(""), z.string().trim().email()])
     .transform((v) => v || null)

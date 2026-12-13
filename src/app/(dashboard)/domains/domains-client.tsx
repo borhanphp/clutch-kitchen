@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { CheckCircle2, Globe, RefreshCw, Star, Trash2 } from "lucide-react";
 import { useApp } from "@/components/app-context";
 import { useT } from "@/components/i18n-provider";
@@ -36,7 +35,6 @@ export function DomainsClient({
 }) {
   const t = useT();
   const toast = useToast();
-  const router = useRouter();
   const { fmt } = useApp();
   const [hostname, setHostname] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
@@ -44,7 +42,7 @@ export function DomainsClient({
 
   async function call(id: string, url: string, init: { method: string; body?: unknown }, ok: string) {
     setBusy(id);
-    const res = await api<Domain>(url, init);
+    const res = await api<Domain>(url, { ...init, refresh: true });
     setBusy(null);
     if (!res.ok) return toast.error(res.error);
     if (init.body && typeof init.body === "object" && "action" in init.body && res.data && !res.data.verifiedAt) {
@@ -52,18 +50,16 @@ export function DomainsClient({
     } else {
       toast.success(ok);
     }
-    router.refresh();
   }
 
   async function add(e: React.FormEvent) {
     e.preventDefault();
     setBusy("new");
-    const res = await api<Domain>("/api/domains", { body: { hostname } });
+    const res = await api<Domain>("/api/domains", { body: { hostname }, refresh: true });
     setBusy(null);
     if (!res.ok) return toast.error(res.error);
     setHostname("");
     toast.success(res.data.verifiedAt ? t("{host} added and verified", { host: res.data.hostname }) : t("{host} added. Set up its DNS, then verify.", { host: res.data.hostname }));
-    router.refresh();
   }
 
   return (

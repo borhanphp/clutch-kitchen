@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { Ban, Copy, Mail, MessageCircle, PackageCheck, Pencil, Printer, RotateCcw, Send } from "lucide-react";
 import type { PurchaseOrderStatus } from "@prisma/client";
 import { useToast } from "@/components/toast";
@@ -51,7 +50,6 @@ export function OrderActions({
 }) {
   const t = useT();
   const toast = useToast();
-  const router = useRouter();
   const [draft, setDraft] = useState<DraftOrder | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -59,22 +57,20 @@ export function OrderActions({
 
   async function act(action: "send" | "cancel" | "reopen") {
     setBusy(true);
-    const res = await api(`/api/purchase-orders/${id}/status`, { body: { action } });
+    const res = await api(`/api/purchase-orders/${id}/status`, { body: { action }, refresh: true });
     setBusy(false);
     if (!res.ok) return toast.error(res.error);
     toast.success(action === "send" ? t("Marked as sent") : action === "cancel" ? t("Order cancelled") : t("Order reopened"));
-    router.refresh();
   }
 
   async function save() {
     if (!draft || orderInvalid(draft)) return;
     setBusy(true);
-    const res = await api(`/api/purchase-orders/${id}`, { method: "PATCH", body: orderBody(draft) });
+    const res = await api(`/api/purchase-orders/${id}`, { method: "PATCH", body: orderBody(draft), refresh: true });
     setBusy(false);
     if (!res.ok) return toast.error(res.error);
     toast.success(t("Order updated"));
     setDraft(null);
-    router.refresh();
   }
 
   async function copy() {

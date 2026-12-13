@@ -101,8 +101,11 @@ export function ReceiveForm({
         payment: { paid, fromTill: fromTill && hasShift && paid > 0 },
       },
     });
-    setBusy(false);
-    if (!res.ok) return toast.error(res.error);
+    if (!res.ok) {
+      setBusy(false);
+      return toast.error(res.error);
+    }
+    // Stay busy until the next page shows: pressing again in between would save it twice.
     toast.success(t("Delivery received · {amount}", { amount: fmt.money(total) }));
     router.push(order ? `/purchases/orders/${order.id}` : "/purchases");
     router.refresh();

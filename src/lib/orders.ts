@@ -369,6 +369,10 @@ async function resolveTable(tx: Tx, input: CreateOrderInput, branchId: string) {
 }
 
 export async function createOrder(input: CreateOrderInput, userId: string, settings: AppSettings) {
+  // The kitchen and the floor staff need to know where a dine-in order goes.
+  if (input.orderType === "DINE_IN" && !input.tableId && !input.tableNumber) {
+    throw new ApiError(400, "Choose a table for a dine-in order, or make it takeaway.");
+  }
   if (input.discount?.type === "PERCENT" && input.discount.value > 100) {
     throw new ApiError(400, "Discount cannot exceed 100%");
   }

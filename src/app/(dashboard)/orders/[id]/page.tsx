@@ -10,7 +10,7 @@ import { Badge, ButtonLink, Card, CardHeader, PageHeader } from "@/components/ui
 import { VoidOrderButton } from "./void-button";
 import { RefundButton } from "./refund-button";
 import { refundOrderNumbers } from "@/lib/refunds";
-import { refundable } from "@/lib/refund-math";
+import { leftByMethod, refundable } from "@/lib/refund-math";
 import { getT, titled } from "@/lib/i18n-server";
 import { isMultiBranch } from "@/lib/branch";
 import { orderRef } from "@/lib/order-ref";
@@ -44,8 +44,13 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   const ref = orderRef(order.orderNumber, multi ? order.branch.code : null);
   const refunded = Number(order.refunded);
   const leftToRefund = order.status === "COMPLETED" ? refundable(refundOrderNumbers(order)) : 0;
-  const cashPaid = order.payments.some((p) => p.method === "CASH");
-  const mainMethod = [...order.payments].filter((p) => p.method !== "LOYALTY").sort((a, b) => Number(b.amount) - Number(a.amount))[0]?.method;
+  // What can still go back by each method; refunds default to the one with the most left.
+  const methodLeft = leftByMethod(
+    order.payments.map((p) => ({ method: p.method, amount: Number(p.amount) })),
+    order.refunds.map((r) => ({ method: r.method, amount: Number(r.amount) })),
+  );
+  const refundMethods = { CASH: methodLeft.CASH ?? 0, CARD: methodLeft.CARD ?? 0, MOBILE: methodLeft.MOBILE ?? 0, OTHER: methodLeft.OTHER ?? 0 };
+  const mainMethod = (Object.keys(refundMethods) as (keyof typeof refundMethods)[]).sort((a, b) => refundMethods[b] - refundMethods[a])[0];
   const voided = order.status === "VOIDED";
   const showCost = can(session.user.role, "reports:full");
   const cogs = order.items.filter((i) => !i.voidedAt).reduce((s, i) => s + Number(i.cogs), 0);
@@ -86,7 +91,8 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
                 orderNumber={order.orderNumber}
                 order={refundOrderNumbers(order)}
                 hasStock={order._count.movements > 0}
-                defaultMethod={mainMethod && mainMethod !== "LOYALTY" ? mainMethod : cashPaid ? "CASH" : "CARD"}
+                defaultMethod={mainMethod}
+                methodLeft={refundMethods}
                 items={order.items
                   .filter((i) => !i.voidedAt)
                   .map((i) => ({ id: i.id, name: i.name, unitPrice: Number(i.unitPrice), left: i.quantity - i.refundedQuantity }))}

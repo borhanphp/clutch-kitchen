@@ -2,6 +2,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { ApiError, parseBody, route } from "@/lib/api";
 import { audit } from "@/lib/audit";
+import { countOf } from "@/lib/format";
 
 const schema = z.object({
   name: z.string().trim().min(1).max(60).optional(),
@@ -29,7 +30,7 @@ export const DELETE = route<{ id: string }>("menu:edit", async ({ params, sessio
   if (category._count.items > 0) {
     throw new ApiError(
       409,
-      `${category.name} still has ${category._count.items} item(s), including archived ones. Move them to another category first.`,
+      `${category.name} still has ${countOf(category._count.items, "item", "items")}, including archived ones. Move them to another category first.`,
     );
   }
   await prisma.category.delete({ where: { id: params.id } });

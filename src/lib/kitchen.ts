@@ -7,6 +7,7 @@ const ORDER: KitchenStatus[] = ["NEW", "PREPARING", "READY", "SERVED"];
 /**
  * Kitchen tickets: one per round sent to the kitchen. A paid order is a single round; an open tab
  * gets a new round each time more food is sent. Cancelled lines stay on an active ticket, struck through.
+ * Refunded units come off a line (2 biryani with 1 refunded shows 1): the kitchen must not cook them.
  */
 export async function getKitchenTickets(since: Date) {
   // Each branch's kitchen sees only its own tickets.
@@ -32,6 +33,7 @@ export async function getKitchenTickets(since: Date) {
           id: true,
           name: true,
           quantity: true,
+          refundedQuantity: true,
           note: true,
           round: true,
           kitchenStatus: true,
@@ -48,7 +50,8 @@ export async function getKitchenTickets(since: Date) {
     const rounds = new Map<number, typeof o.items>();
     for (const i of o.items) rounds.set(i.round, [...(rounds.get(i.round) ?? []), i]);
     return [...rounds].flatMap(([round, items]) => {
-      const live = items.filter((i) => !i.voidedAt);
+      const toCook = (i: (typeof items)[number]) => !i.voidedAt && i.quantity - i.refundedQuantity > 0;
+      const live = items.filter(toCook);
       const statuses = live.map((i) => ORDER.indexOf(i.kitchenStatus));
       if (!live.length || Math.min(...statuses) === ORDER.indexOf("SERVED")) return [];
       return [
@@ -65,9 +68,12 @@ export async function getKitchenTickets(since: Date) {
           items: items.map((i) => ({
             id: i.id,
             name: i.name,
-            quantity: i.quantity,
+            // What is left to cook; a line refunded in full keeps its quantity, struck through.
+            quantity: toCook(i) ? i.quantity - i.refundedQuantity : i.quantity,
+            refunded: i.refundedQuantity,
             note: i.note,
             voided: !!i.voidedAt,
+            fullyRefunded: !i.voidedAt && !toCook(i),
             modifiers: i.modifiers,
             components: i.components,
           })),

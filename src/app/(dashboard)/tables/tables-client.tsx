@@ -116,7 +116,7 @@ export function TablesClient({ tables, canEdit }: { tables: FloorTable[]; canEdi
                         <div className="mt-2 text-[12.5px]">
                           <p className="num font-semibold text-ink">{fmt.money(tb.tab.total)}</p>
                           <p className="num text-muted">
-                            #{tb.tab.orderNumber} · {t("{n} items", { n: tb.tab.items })} ·{" "}
+                            #{tb.tab.orderNumber} · {t(tb.tab.items === 1 ? "{n} item" : "{n} items", { n: tb.tab.items })} ·{" "}
                             <span className={mins >= LONG_MINUTES ? "font-medium text-warn" : ""}>{t("{n}m", { n: mins })}</span>
                           </p>
                           {tb.tab.ready ? (
@@ -169,7 +169,6 @@ export function TablesClient({ tables, canEdit }: { tables: FloorTable[]; canEdi
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);
-            router.refresh();
           }}
         />
       ) : null}
@@ -182,11 +181,10 @@ export function TablesClient({ tables, canEdit }: { tables: FloorTable[]; canEdi
         danger
         onConfirm={async () => {
           if (!removing) return;
-          const res = await api(`/api/tables/${removing.id}`, { method: "DELETE" });
+          const res = await api(`/api/tables/${removing.id}`, { method: "DELETE", refresh: true });
           if (!res.ok) return toast.error(res.error);
           toast.success(t("{name} removed", { name: removing.name }));
           setRemoving(null);
-          router.refresh();
         }}
       />
     </div>
@@ -232,7 +230,7 @@ function TableModal({
       area: form.area.trim() || null,
       sortOrder: form.sortOrder === "" ? undefined : Number(form.sortOrder),
     };
-    const res = table ? await api(`/api/tables/${table.id}`, { method: "PATCH", body }) : await api("/api/tables", { body });
+    const res = table ? await api(`/api/tables/${table.id}`, { method: "PATCH", body, refresh: true }) : await api("/api/tables", { body, refresh: true });
     setBusy(false);
     if (!res.ok) return toast.error(res.error);
     toast.success(table ? t("{name} updated", { name: form.name }) : t("{name} added", { name: form.name }));

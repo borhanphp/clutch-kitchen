@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
 import { ArrowLeft, Clock, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useApp } from "@/components/app-context";
 import { useToast } from "@/components/toast";
@@ -26,7 +25,6 @@ function clockLabel(hhmm: string, locale: string) {
 export function SpecialsClient({ specials, categories, canEdit }: { specials: Special[]; categories: MenuCategory[]; canEdit: boolean }) {
   const t = useT();
   const toast = useToast();
-  const router = useRouter();
   const { fmt, settings } = useApp();
   const [editing, setEditing] = useState<Special | "new" | null>(null);
   const [deleting, setDeleting] = useState<Special | null>(null);
@@ -69,10 +67,9 @@ export function SpecialsClient({ specials, categories, canEdit }: { specials: Sp
   };
 
   async function toggle(s: Special) {
-    const res = await api(`/api/price-rules/${s.id}`, { method: "PATCH", body: { active: !s.active } });
+    const res = await api(`/api/price-rules/${s.id}`, { method: "PATCH", body: { active: !s.active }, refresh: true });
     if (!res.ok) return toast.error(res.error);
     toast.success(s.active ? t("{name} switched off", { name: s.name }) : t("{name} switched on", { name: s.name }));
-    router.refresh();
   }
 
   return (
@@ -145,7 +142,6 @@ export function SpecialsClient({ specials, categories, canEdit }: { specials: Sp
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);
-            router.refresh();
           }}
         />
       ) : null}
@@ -158,11 +154,10 @@ export function SpecialsClient({ specials, categories, canEdit }: { specials: Sp
         danger
         onConfirm={async () => {
           if (!deleting) return;
-          const res = await api(`/api/price-rules/${deleting.id}`, { method: "DELETE" });
+          const res = await api(`/api/price-rules/${deleting.id}`, { method: "DELETE", refresh: true });
           if (!res.ok) return toast.error(res.error);
           toast.success(t("Special deleted"));
           setDeleting(null);
-          router.refresh();
         }}
       />
     </div>
@@ -245,7 +240,7 @@ function SpecialEditor({
       categoryIds: percent && !form.allItems ? form.categoryIds : [],
       items: percent && form.allItems ? [] : items.map((i) => ({ menuItemId: i.menuItemId, price: percent ? null : Number(i.price) })),
     };
-    const res = special ? await api(`/api/price-rules/${special.id}`, { method: "PATCH", body }) : await api("/api/price-rules", { body });
+    const res = special ? await api(`/api/price-rules/${special.id}`, { method: "PATCH", body, refresh: true }) : await api("/api/price-rules", { body, refresh: true });
     setBusy(false);
     if (!res.ok) return toast.error(res.error);
     toast.success(special ? t("Special updated") : t("Special added"));

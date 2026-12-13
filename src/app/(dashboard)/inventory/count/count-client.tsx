@@ -72,7 +72,7 @@ export function CountClient({ items }: { items: Item[] }) {
     setBusy(false);
     if (!res.ok) return toast.error(res.error);
     localStorage.removeItem(DRAFT_KEY);
-    toast.success(t("Count saved. {n} item(s) corrected.", { n: res.data.changed }));
+    toast.success(t(res.data.changed === 1 ? "Count saved. {n} item corrected." : "Count saved. {n} items corrected.", { n: res.data.changed }));
     router.push(`/inventory/counts/${res.data.id}`);
   }
 

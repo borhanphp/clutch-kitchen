@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
 import {
   Archive,
   ArchiveRestore,
@@ -68,7 +67,6 @@ export function MenuClient({
   inventory: Stock[];
   canEdit: boolean;
 }) {
-  const router = useRouter();
   const toast = useToast();
   const { fmt, branches, branch } = useApp();
   const t = useT();
@@ -116,13 +114,12 @@ export function MenuClient({
       .join(" · ");
 
   async function mutate(url: string, method: string, body: unknown, success: string) {
-    const res = await api<{ archived?: boolean }>(url, { method, body });
+    const res = await api<{ archived?: boolean }>(url, { method, body, refresh: true });
     if (!res.ok) {
       toast.error(res.error);
       return false;
     }
     toast.success(res.data?.archived ? `${success} ${t("(archived because it has sales history)")}` : success);
-    router.refresh();
     return true;
   }
 
@@ -133,7 +130,7 @@ export function MenuClient({
     <div>
       <PageHeader
         title={t("Menu")}
-        description={t("{items} items across {cats} categories", { items: totalItems, cats: categories.length })}
+        description={`${t(totalItems === 1 ? "{n} item" : "{n} items", { n: totalItems })} · ${t(categories.length === 1 ? "{n} category" : "{n} categories", { n: categories.length })}`}
         actions={
           canEdit ? (
             <>
@@ -218,10 +215,10 @@ export function MenuClient({
                                 <Badge tone="warn">{t("Off menu")}</Badge>
                               )}
                               {canEdit && item.recipes.length ? (
-                                <Badge tone="info">{t("{n} ingredients", { n: item.recipes.length })}</Badge>
+                                <Badge tone="info">{t(item.recipes.length === 1 ? "{n} ingredient" : "{n} ingredients", { n: item.recipes.length })}</Badge>
                               ) : null}
                               {item.modifiers.length ? (
-                                <Badge tone="accent">{t("{n} options", { n: item.modifiers.length })}</Badge>
+                                <Badge tone="accent">{t(item.modifiers.length === 1 ? "{n} option" : "{n} options", { n: item.modifiers.length })}</Badge>
                               ) : null}
                               {item.comboSlots.length ? <Badge tone="good">{t("Set meal")}</Badge> : null}
                               {(() => {
@@ -307,7 +304,6 @@ export function MenuClient({
           onClose={() => setBranchItem(null)}
           onSaved={() => {
             setBranchItem(null);
-            router.refresh();
           }}
         />
       ) : null}
@@ -320,7 +316,6 @@ export function MenuClient({
           onClose={() => setEditingItem(null)}
           onSaved={() => {
             setEditingItem(null);
-            router.refresh();
           }}
         />
       ) : null}
@@ -330,7 +325,6 @@ export function MenuClient({
           onClose={() => setEditingCat(null)}
           onSaved={() => {
             setEditingCat(null);
-            router.refresh();
           }}
         />
       ) : null}
@@ -359,8 +353,8 @@ function CategoryEditor({ category, onClose, onSaved }: { category: Category | n
     setBusy(true);
     const body = { name, sortOrder: sortOrder === "" ? undefined : Number(sortOrder) };
     const res = category
-      ? await api(`/api/menu/categories/${category.id}`, { method: "PATCH", body })
-      : await api("/api/menu/categories", { body });
+      ? await api(`/api/menu/categories/${category.id}`, { method: "PATCH", body, refresh: true })
+      : await api("/api/menu/categories", { body, refresh: true });
     setBusy(false);
     if (!res.ok) return toast.error(res.error);
     toast.success(category ? t("Category updated") : t("Category created"));
@@ -409,6 +403,7 @@ function BranchMenuModal({ item, onClose, onSaved }: { item: Item; onClose: () =
     const res = await api(`/api/menu/items/${item.id}/branches`, {
       method: "PUT",
       body: { branches: rows.map((r) => ({ branchId: r.branchId, available: r.available, price: r.price.trim() === "" ? null : Number(r.price) })) },
+      refresh: true,
     });
     setBusy(false);
     if (!res.ok) return toast.error(res.error);

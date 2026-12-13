@@ -169,7 +169,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                     {orderRef(o.orderNumber, multi ? o.branch.code : null)}
                   </Link>
                   {o.source === "STOREFRONT" ? <Badge tone="info" className="ml-2">{t("Online")}</Badge> : null}
-                  <span className="ml-2 text-[12px] text-faint">{t("{n} line(s)", { n: o._count.items })}</span>
+                  <span className="ml-2 text-[12px] text-faint">{t(o._count.items === 1 ? "{n} line" : "{n} lines", { n: o._count.items })}</span>
                 </td>
                 <td className={`${td} text-muted`}>{fmt.dateTime(o.createdAt)}</td>
                 <td className={td}>

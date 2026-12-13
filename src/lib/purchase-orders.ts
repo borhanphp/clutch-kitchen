@@ -8,6 +8,7 @@ import { round4 } from "@/lib/stock-math";
 import { isYmd, ymdToDateColumn } from "@/lib/dates";
 import { currentBranchId } from "@/lib/branch";
 import { flattenStock, withStock } from "@/lib/inventory";
+import { countOf } from "@/lib/format";
 
 const TX_OPTIONS = { timeout: 20_000, maxWait: 10_000 };
 
@@ -96,7 +97,7 @@ export async function createPurchaseOrders(orders: OrderInput[], userId: string)
           action: "purchaseOrder.create",
           entity: "PurchaseOrder",
           entityId: po.id,
-          summary: `Drafted purchase order #${po.number}${supplierName ? ` for ${supplierName}` : ""}: ${o.lines.length} item(s), about ${orderTotal(o.lines).toFixed(2)}`,
+          summary: `Drafted purchase order #${po.number}${supplierName ? ` for ${supplierName}` : ""}: ${countOf(o.lines.length, "item", "items")}, about ${orderTotal(o.lines).toFixed(2)}`,
         },
         tx,
       );
@@ -133,7 +134,7 @@ export async function updatePurchaseOrder(id: string, input: OrderInput, userId:
         action: "purchaseOrder.update",
         entity: "PurchaseOrder",
         entityId: id,
-        summary: `Updated purchase order #${po.number}: ${input.lines.length} item(s), about ${orderTotal(input.lines).toFixed(2)}`,
+        summary: `Updated purchase order #${po.number}: ${countOf(input.lines.length, "item", "items")}, about ${orderTotal(input.lines).toFixed(2)}`,
       },
       tx,
     );

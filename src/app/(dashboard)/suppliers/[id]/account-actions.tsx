@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { Banknote, Pencil, Trash2 } from "lucide-react";
 import { useApp } from "@/components/app-context";
 import { useToast } from "@/components/toast";
@@ -23,7 +22,6 @@ type Method = (typeof METHODS)[number]["id"];
 export function AccountActions({ supplier, owed, hasShift }: { supplier: EditableSupplier; owed: number; hasShift: boolean }) {
   const t = useT();
   const toast = useToast();
-  const router = useRouter();
   const { fmt } = useApp();
   const [paying, setPaying] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -49,12 +47,12 @@ export function AccountActions({ supplier, owed, hasShift }: { supplier: Editabl
     setBusy(true);
     const res = await api(`/api/suppliers/${supplier.id}/payments`, {
       body: { amount: value, method, reference, note, fromTill: method === "CASH" && hasShift && fromTill },
+      refresh: true,
     });
     setBusy(false);
     if (!res.ok) return toast.error(res.error);
     toast.success(t("Paid {name} {amount}", { name: supplier.name, amount: fmt.money(value) }));
     setPaying(false);
-    router.refresh();
   }
 
   return (
@@ -72,7 +70,6 @@ export function AccountActions({ supplier, owed, hasShift }: { supplier: Editabl
           onClose={() => setEditing(false)}
           onSaved={() => {
             setEditing(false);
-            router.refresh();
           }}
         />
       ) : null}
@@ -128,7 +125,6 @@ export function AccountActions({ supplier, owed, hasShift }: { supplier: Editabl
 export function DeletePaymentButton({ id, label }: { id: string; label: string }) {
   const t = useT();
   const toast = useToast();
-  const router = useRouter();
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -143,11 +139,10 @@ export function DeletePaymentButton({ id, label }: { id: string; label: string }
         confirmLabel={t("Remove payment")}
         danger
         onConfirm={async () => {
-          const res = await api(`/api/supplier-payments/${id}`, { method: "DELETE" });
+          const res = await api(`/api/supplier-payments/${id}`, { method: "DELETE", refresh: true });
           if (!res.ok) return toast.error(res.error);
           toast.success(t("Payment removed"));
           setOpen(false);
-          router.refresh();
         }}
       />
     </>

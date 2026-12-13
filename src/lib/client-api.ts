@@ -1,8 +1,23 @@
 export type ApiResult<T> = { ok: true; data: T } | { ok: false; error: string; status: number };
 
+// Set by <RefreshProvider>: refreshes the page's server data and resolves once it is on screen.
+let pageRefresher: (() => Promise<void>) | null = null;
+
+export function setPageRefresher(fn: () => Promise<void>) {
+  pageRefresher = fn;
+  return () => {
+    if (pageRefresher === fn) pageRefresher = null;
+  };
+}
+
+/**
+ * Calls one of our API routes. With refresh: true a successful call also reloads the page's data and only
+ * returns once the page shows it, so the caller's "Saving…" lasts until the change is visible and the
+ * button cannot be pressed twice in between.
+ */
 export async function api<T = unknown>(
   url: string,
-  options: { method?: string; body?: unknown } = {},
+  options: { method?: string; body?: unknown; refresh?: boolean } = {},
 ): Promise<ApiResult<T>> {
   let res: Response;
   try {
@@ -37,5 +52,6 @@ export async function api<T = unknown>(
           : `Request failed (${res.status})`);
     return { ok: false, error: message, status: res.status };
   }
+  if (options.refresh) await pageRefresher?.();
   return { ok: true, data: data as T };
 }

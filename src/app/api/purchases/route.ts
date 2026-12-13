@@ -10,6 +10,7 @@ import { getSettings } from "@/lib/settings";
 import { fulfilOrder } from "@/lib/purchase-orders";
 import { deliveryPaymentSchema, dueDateFor, payOutFromTill } from "@/lib/supplier-dues";
 import { expiryDateSchema, expiryFor, recordBatch } from "@/lib/expiry";
+import { countOf } from "@/lib/format";
 
 export const GET = route("inventory:view", async () =>
   prisma.purchase.findMany({
@@ -129,7 +130,7 @@ export const POST = route("inventory:edit", async ({ req, session }) => {
           action: "purchase.receive",
           entity: "Purchase",
           entityId: created.id,
-          summary: `Received ${body.lines.length} line(s) worth ${total.toFixed(2)}${body.reference ? ` (ref ${body.reference})` : ""}${po ? ` for purchase order #${po.number}` : ""}${amountDue > 0 ? `, ${amountDue.toFixed(2)} on credit` : ""}${body.payment?.fromTill && paid > 0 ? `, ${paid.toFixed(2)} paid from the till` : ""}`,
+          summary: `Received ${countOf(body.lines.length, "line", "lines")} worth ${total.toFixed(2)}${body.reference ? ` (ref ${body.reference})` : ""}${po ? ` for purchase order #${po.number}` : ""}${amountDue > 0 ? `, ${amountDue.toFixed(2)} on credit` : ""}${body.payment?.fromTill && paid > 0 ? `, ${paid.toFixed(2)} paid from the till` : ""}`,
         },
         tx,
       );

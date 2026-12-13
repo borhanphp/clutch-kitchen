@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import { useApp } from "@/components/app-context";
 import { useToast } from "@/components/toast";
-import { Modal } from "@/components/modal";
+import { ConfirmDialog, Modal } from "@/components/modal";
 import { Button, buttonClass, EmptyState, Field, Input, Select } from "@/components/ui";
 import { api } from "@/lib/client-api";
 import { computeTotals, settlePayments, type DiscountInput } from "@/lib/pricing";
@@ -226,13 +226,22 @@ export function PosClient({
   const [method, setMethod] = useState<Method>("CASH");
   const [tendered, setTendered] = useState("");
   const [rows, setRows] = useState<PayRow[]>([]);
-  const [busy, setBusy] = useState(false);
+  // Which action is in flight: sending to the kitchen and charging each say so on their own button.
+  const [busy, setBusy] = useState<null | "send" | "charge">(null);
+  const [clearing, setClearing] = useState(false);
   const [noteFor, setNoteFor] = useState<Line | null>(null);
   const [discountOpen, setDiscountOpen] = useState(false);
   const [tipOpen, setTipOpen] = useState(false);
-  const [done, setDone] = useState<{ id: string; number: number; total: number; change: number | null; earned: number; used: number } | null>(
-    null,
-  );
+  // sent: whether this payment put anything new in front of the kitchen (a tab's food is already there).
+  const [done, setDone] = useState<{
+    id: string;
+    number: number;
+    total: number;
+    change: number | null;
+    earned: number;
+    used: number;
+    sent: "order" | "new" | null;
+  } | null>(null);
 
   const items = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -274,8 +283,11 @@ export function PosClient({
       : [];
   const settlement = settlePayments(due, payments);
   const needsShift = requireShift && !shift;
+  // A dine-in order goes to a table: the kitchen and the floor staff have to know which.
+  const needsTable = !tab && orderType === "DINE_IN" && !tableId && !table.trim();
+  const newCount = lines.reduce((sum, l) => sum + l.quantity, 0);
   const canCharge =
-    hasItems && !busy && !needsShift && settlement.balanced && !settlement.tenderShort && payments.every((p) => p.amount > 0);
+    hasItems && !busy && !needsShift && !needsTable && settlement.balanced && !settlement.tenderShort && payments.every((p) => p.amount > 0);
 
   // Stock the open ticket will take, so tiles show what is left after it.
   const reserved = useMemo(() => {
@@ -408,12 +420,12 @@ export function PosClient({
 
   /** Sends the unsent lines to the kitchen: opens a tab, or adds a round to the current one. */
   async function send() {
-    if (!lines.length || busy) return;
-    setBusy(true);
+    if (!lines.length || busy || needsTable) return;
+    setBusy("send");
     const res = tab
       ? await api<{ id: string; orderNumber: number }>(`/api/orders/${tab.id}/items`, { body: { items: lineBody(), customerId: tabCustomerId() } })
       : await api<{ id: string; orderNumber: number }>("/api/orders", { body: { ...newOrderBody(), open: true } });
-    setBusy(false);
+    setBusy(null);
     if (!res.ok) {
       toast.error(res.error);
       if (res.status === 409) router.refresh();
@@ -452,12 +464,13 @@ export function PosClient({
 
   async function charge() {
     if (!canCharge) return;
-    setBusy(true);
+    setBusy("charge");
+    const sent = tab ? (lines.length ? "new" : null) : "order";
     type Paid = { id: string; orderNumber: number; total: string; changeDue: string | null; pointsEarned?: number; pointsUsed?: number };
     const res = tab
       ? await api<Paid>(`/api/orders/${tab.id}/pay`, { body: { items: lineBody(), discount, tip, payments, customerId: tabCustomerId(), redeemPoints: redeem || undefined } })
       : await api<Paid>("/api/orders", { body: { ...newOrderBody(), discount, tip, payments, redeemPoints: redeem || undefined } });
-    setBusy(false);
+    setBusy(null);
     if (!res.ok) {
       toast.error(res.error);
       if (res.status === 409) router.refresh();
@@ -470,6 +483,7 @@ export function PosClient({
       change: res.data.changeDue != null ? Number(res.data.changeDue) : null,
       earned: res.data.pointsEarned ?? 0,
       used: res.data.pointsUsed ?? 0,
+      sent,
     });
     reset();
     router.refresh();
@@ -613,7 +627,7 @@ export function PosClient({
             <div className="flex items-center gap-3">
               {lines.length ? (
                 <button
-                  onClick={() => (tab ? setLines([]) : reset())}
+                  onClick={() => setClearing(true)}
                   className="inline-flex items-center gap-1 text-[12.5px] text-muted hover:text-bad"
                 >
                   <Trash2 className="size-3.5" aria-hidden /> {tab ? t("Clear new") : t("Clear")}
@@ -793,7 +807,7 @@ export function PosClient({
             </Button>
             {guestPoints > 0 ? (
               <Button size="sm" variant="secondary" icon={Gift} onClick={() => setPointsOpen(true)} disabled={!hasItems || redeemMax === 0}>
-                {redeem ? t("{n} points", { n: redeem }) : t("Use points")}
+                {redeem ? t(redeem === 1 ? "{n} point" : "{n} points", { n: redeem }) : t("Use points")}
               </Button>
             ) : null}
             {tab ? null : (
@@ -826,7 +840,7 @@ export function PosClient({
                 <Row label={t("To pay")} value={fmt.money(due)} />
               </>
             ) : null}
-            {willEarn ? <p className="text-right text-[12px] text-muted">{t("Earns {n} points", { n: willEarn })}</p> : null}
+            {willEarn ? <p className="text-right text-[12px] text-muted">{t(willEarn === 1 ? "Earns {n} point" : "Earns {n} points", { n: willEarn })}</p> : null}
           </dl>
 
           {!split ? (
@@ -972,16 +986,21 @@ export function PosClient({
               {split ? t("Single") : t("Split")}
             </Button>
             <Button variant="accent" size="lg" className="flex-1" disabled={!canCharge} onClick={charge}>
-              {busy ? t("Charging…") : t("Charge {amount}", { amount: fmt.money(due) })}
+              {busy === "charge" ? t("Charging…") : t("Charge {amount}", { amount: fmt.money(due) })}
             </Button>
           </div>
           {needsShift && hasItems ? (
             <p className="mt-2 text-center text-[12.5px] text-warn">{t("Open a shift to start taking payments.")}</p>
           ) : null}
+          {needsTable && hasItems ? (
+            <p className="mt-2 text-center text-[12.5px] text-warn">{t("Choose a table for a dine-in order, or make it takeaway.")}</p>
+          ) : null}
           {lines.length ? (
-            <Button variant="secondary" size="lg" icon={ChefHat} className="mt-2 w-full" disabled={busy} onClick={send}>
-              {tab
-                ? t("Send {n} new item(s) to kitchen", { n: lines.reduce((s, l) => s + l.quantity, 0) })
+            <Button variant="secondary" size="lg" icon={ChefHat} className="mt-2 w-full" disabled={!!busy || needsTable} onClick={send}>
+              {busy === "send"
+                ? t("Sending…")
+                : tab
+                ? t((lines.reduce((s, l) => s + l.quantity, 0)) === 1 ? "Send {n} new item to kitchen" : "Send {n} new items to kitchen", { n: lines.reduce((s, l) => s + l.quantity, 0) })
                 : t("Send to kitchen, pay later")}
             </Button>
           ) : null}
@@ -1005,7 +1024,7 @@ export function PosClient({
                       {o.tableNumber ? ` · ${t("Table {n}", { n: o.tableNumber })}` : ` · ${t(enumLabel(o.orderType))}`}
                     </p>
                     <p className="text-[12.5px] text-muted">
-                      {t("{n} items", { n: o.items.filter((i) => !i.voided).reduce((s, i) => s + i.quantity, 0) })} ·{" "}
+                      {t((o.items.filter((i) => !i.voided).reduce((s, i) => s + i.quantity, 0)) === 1 ? "{n} item" : "{n} items", { n: o.items.filter((i) => !i.voided).reduce((s, i) => s + i.quantity, 0) })} ·{" "}
                       {t("opened {time}", { time: fmt.dateTime(o.createdAt) })}
                     </p>
                   </div>
@@ -1104,6 +1123,25 @@ export function PosClient({
         }}
       />
 
+      <ConfirmDialog
+        open={clearing}
+        onClose={() => setClearing(false)}
+        onConfirm={() => {
+          if (tab) setLines([]);
+          else reset();
+          setClearing(false);
+        }}
+        title={tab ? t("Clear the new items?") : t("Clear this ticket?")}
+        description={t(
+          newCount === 1
+            ? "{n} item will be removed. Nothing has been sent to the kitchen yet."
+            : "{n} items will be removed. Nothing has been sent to the kitchen yet.",
+          { n: newCount },
+        )}
+        confirmLabel={t("Clear")}
+        danger
+      />
+
       <Modal
         open={!!done}
         onClose={() => setDone(null)}
@@ -1135,14 +1173,18 @@ export function PosClient({
             {done.earned || done.used ? (
               <p className="mt-3 text-[13px] text-ember-600">
                 {[
-                  done.used ? t("{n} points used", { n: done.used }) : null,
-                  done.earned ? t("{n} points earned", { n: done.earned }) : null,
+                  done.used ? t(done.used === 1 ? "{n} point used" : "{n} points used", { n: done.used }) : null,
+                  done.earned ? t(done.earned === 1 ? "{n} point earned" : "{n} points earned", { n: done.earned }) : null,
                 ]
                   .filter(Boolean)
                   .join(" · ")}
               </p>
             ) : null}
-            <p className="mt-4 text-[13px] text-muted">{t("The ticket has been sent to the kitchen.")}</p>
+            {done.sent ? (
+              <p className="mt-4 text-[13px] text-muted">
+                {done.sent === "new" ? t("The new items have been sent to the kitchen.") : t("The ticket has been sent to the kitchen.")}
+              </p>
+            ) : null}
           </div>
         ) : null}
       </Modal>
@@ -1516,16 +1558,16 @@ function PointsModal({
       open={open}
       onClose={onClose}
       title={t("Use points")}
-      description={t("{n} points available, worth {amount}.", { n: balance, amount: fmt.money(pointsValue(balance, rules)) })}
+      description={t(balance === 1 ? "{n} point available, worth {amount}." : "{n} points available, worth {amount}.", { n: balance, amount: fmt.money(pointsValue(balance, rules)) })}
       size="sm"
     >
       <Field
         label={t("Points to use")}
         hint={
           tooFew
-            ? t("Use at least {n} points at a time.", { n: rules.minRedeem })
+            ? t(rules.minRedeem === 1 ? "Use at least {n} point at a time." : "Use at least {n} points at a time.", { n: rules.minRedeem })
             : n > max
-              ? t("At most {n} points on this bill.", { n: max })
+              ? t(max === 1 ? "At most {n} point on this bill." : "At most {n} points on this bill.", { n: max })
               : n > 0
                 ? t("{amount} off the bill.", { amount: fmt.money(pointsValue(n, rules)) })
                 : undefined

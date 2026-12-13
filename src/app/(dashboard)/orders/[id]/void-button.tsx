@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { Ban } from "lucide-react";
 import { Modal } from "@/components/modal";
 import { Button, Field, TextArea } from "@/components/ui";
@@ -18,7 +17,6 @@ export function VoidOrderButton({
   orderNumber: number;
   hasStock: boolean;
 }) {
-  const router = useRouter();
   const toast = useToast();
   const t = useT();
   const [open, setOpen] = useState(false);
@@ -28,12 +26,11 @@ export function VoidOrderButton({
 
   async function submit() {
     setBusy(true);
-    const res = await api(`/api/orders/${orderId}/void`, { body: { reason, restock } });
+    const res = await api(`/api/orders/${orderId}/void`, { body: { reason, restock }, refresh: true });
     setBusy(false);
     if (!res.ok) return toast.error(res.error);
     toast.success(t("Order #{n} voided", { n: orderNumber }));
     setOpen(false);
-    router.refresh();
   }
 
   return (

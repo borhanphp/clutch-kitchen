@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
 import { ArrowDownLeft, ArrowLeft, ArrowUpRight, PackageCheck, Plus, Trash2, Truck, X } from "lucide-react";
 import { useApp } from "@/components/app-context";
 import { useToast } from "@/components/toast";
@@ -47,7 +46,6 @@ export function TransfersClient({
 }) {
   const t = useT();
   const { fmt } = useApp();
-  const router = useRouter();
   const toast = useToast();
   const [sending, setSending] = useState(false);
   const [receiving, setReceiving] = useState<TransferView | null>(null);
@@ -78,7 +76,7 @@ export function TransfersClient({
 
       {incoming.length > 0 ? (
         <div className="mb-4 rounded-xl border border-warn/30 bg-warn-bg px-4 py-3 text-[13.5px] text-warn">
-          {t("{count} transfer(s) on the way to {branch}. Count them in when they arrive.", { count: incoming.length, branch: branch.name })}
+          {t(incoming.length === 1 ? "{count} transfer on the way to {branch}. Count it in when it arrives." : "{count} transfers on the way to {branch}. Count them in when they arrive.", { count: incoming.length, branch: branch.name })}
         </div>
       ) : null}
 
@@ -186,7 +184,6 @@ export function TransfersClient({
           onClose={() => setSending(false)}
           onSent={() => {
             setSending(false);
-            router.refresh();
           }}
         />
       ) : null}
@@ -196,7 +193,6 @@ export function TransfersClient({
           onClose={() => setReceiving(null)}
           onDone={() => {
             setReceiving(null);
-            router.refresh();
           }}
         />
       ) : null}
@@ -209,11 +205,10 @@ export function TransfersClient({
         danger
         onConfirm={async () => {
           if (!cancelling) return;
-          const res = await api(`/api/transfers/${cancelling.id}`, { method: "PATCH", body: { action: "cancel" } });
+          const res = await api(`/api/transfers/${cancelling.id}`, { method: "PATCH", body: { action: "cancel" }, refresh: true });
           if (!res.ok) return toast.error(res.error);
           toast.success(t("Transfer #{n} cancelled", { n: cancelling.number }));
           setCancelling(null);
-          router.refresh();
         }}
       />
     </div>
@@ -254,6 +249,7 @@ function SendModal({
     setBusy(true);
     const res = await api<{ number: number }>("/api/transfers", {
       body: { toBranchId: to, note, lines: filled.map((l) => ({ inventoryItemId: l.itemId, quantity: Number(l.quantity) })) },
+      refresh: true,
     });
     setBusy(false);
     if (!res.ok) return toast.error(res.error);
@@ -361,6 +357,7 @@ function ReceiveModal({ transfer, onClose, onDone }: { transfer: TransferView; o
         note,
         lines: transfer.lines.map((l) => ({ lineId: l.id, receivedQuantity: Number(counts[l.id]) || 0 })),
       },
+      refresh: true,
     });
     setBusy(false);
     if (!res.ok) return toast.error(res.error);

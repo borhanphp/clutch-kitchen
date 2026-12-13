@@ -9,6 +9,7 @@ import { Modal } from "@/components/modal";
 import { Button, Field, Input } from "@/components/ui";
 import { api } from "@/lib/client-api";
 import type { CustomerSummary } from "@/lib/customers";
+import { phoneProblem } from "@/lib/phone";
 
 export type PickedCustomer = { id: string; name: string | null; phone: string; visits?: number; points?: number };
 
@@ -35,8 +36,8 @@ export function CustomerPicker({
         <span className="min-w-0 flex-1 truncate">
           <span className="font-medium">{customer.name ?? customer.phone}</span>
           {customer.name ? <span className="text-muted"> · {customer.phone}</span> : null}
-          {customer.visits ? <span className="text-muted"> · {t("{n} visits", { n: customer.visits })}</span> : null}
-          {showPoints && customer.points ? <span className="text-ember-600"> · {t("{n} points", { n: customer.points })}</span> : null}
+          {customer.visits ? <span className="text-muted"> · {t(customer.visits === 1 ? "{n} visit" : "{n} visits", { n: customer.visits })}</span> : null}
+          {showPoints && customer.points ? <span className="text-ember-600"> · {t(customer.points === 1 ? "{n} point" : "{n} points", { n: customer.points })}</span> : null}
         </span>
         {!locked ? (
           <button type="button" onClick={() => onChange(null)} className="text-faint hover:text-ink" aria-label={t("Remove customer")}>
@@ -110,7 +111,11 @@ function CustomerDialog({ onClose, onPick }: { onClose: () => void; onPick: (c: 
     setAdding(true);
   }
 
+  const phoneError = phone.trim() ? phoneProblem(phone) : null;
+  const canAdd = !!phone.trim() && !phoneError;
+
   async function add() {
+    if (!canAdd) return;
     setBusy(true);
     const res = await api<{ id: string; name: string | null; phone: string; points: number; existing: boolean }>("/api/customers", { body: { name, phone } });
     setBusy(false);
@@ -131,7 +136,7 @@ function CustomerDialog({ onClose, onPick }: { onClose: () => void; onPick: (c: 
             <Button variant="secondary" onClick={() => setAdding(false)} disabled={busy}>
               {t("Back")}
             </Button>
-            <Button onClick={add} disabled={busy || phone.replace(/\D/g, "").length < 6}>
+            <Button onClick={add} disabled={busy || !canAdd}>
               {t("Add and pick")}
             </Button>
           </>
@@ -140,7 +145,7 @@ function CustomerDialog({ onClose, onPick }: { onClose: () => void; onPick: (c: 
     >
       {adding ? (
         <div className="space-y-4">
-          <Field label={t("Phone")} htmlFor="cust-phone">
+          <Field label={t("Phone")} htmlFor="cust-phone" error={phoneError ? t(phoneError) : null}>
             <Input id="cust-phone" type="tel" value={phone} maxLength={30} onChange={(e) => setPhone(e.target.value)} placeholder="01XXXXXXXXX" />
           </Field>
           <Field label={t("Name (optional)")} htmlFor="cust-name">
@@ -171,7 +176,7 @@ function CustomerDialog({ onClose, onPick }: { onClose: () => void; onPick: (c: 
                     <span className="block truncate text-sm font-medium">{c.name ?? c.phone}</span>
                     <span className="block text-[12px] text-muted">
                       {c.name ? `${c.phone} · ` : ""}
-                      {c.visits ? t("{n} visits · {amount} spent", { n: c.visits, amount: fmt.money(c.spent) }) : t("No visits yet")}
+                      {c.visits ? t(c.visits === 1 ? "{n} visit · {amount} spent" : "{n} visits · {amount} spent", { n: c.visits, amount: fmt.money(c.spent) }) : t("No visits yet")}
                     </span>
                   </span>
                   {c.lastVisit ? <span className="shrink-0 text-[12px] text-faint">{fmt.date(c.lastVisit)}</span> : null}

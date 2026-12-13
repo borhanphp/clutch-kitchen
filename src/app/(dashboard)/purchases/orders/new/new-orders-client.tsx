@@ -86,8 +86,11 @@ export function NewOrdersClient({
     if (invalid) return;
     setBusy(true);
     const res = await api<{ id: string; number: number }[]>("/api/purchase-orders", { body: { orders: live.map(orderBody) } });
-    setBusy(false);
-    if (!res.ok) return toast.error(res.error);
+    if (!res.ok) {
+      setBusy(false);
+      return toast.error(res.error);
+    }
+    // Stay busy until the next page shows: pressing again in between would save it twice.
     toast.success(
       res.data.length === 1
         ? t("Purchase order #{n} drafted", { n: res.data[0].number })
@@ -106,7 +109,7 @@ export function NewOrdersClient({
         title={t("New purchase order")}
         description={
           suggestions.length
-            ? t("{n} items are at or below their reorder level. Quantities top them back up, less anything already on order.", { n: suggestions.length })
+            ? t(suggestions.length === 1 ? "{n} item is at or below its reorder level. The quantity tops it back up, less anything already on order." : "{n} items are at or below their reorder level. Quantities top them back up, less anything already on order.", { n: suggestions.length })
             : t("Nothing is low right now. Add the items you want to order.")
         }
       />
@@ -142,7 +145,7 @@ export function NewOrdersClient({
             {busy
               ? t("Saving…")
               : live.length > 1
-                ? t("Draft {n} orders", { n: live.length })
+                ? t(live.length === 1 ? "Draft {n} order" : "Draft {n} orders", { n: live.length })
                 : t("Draft order")}
           </Button>
         </div>

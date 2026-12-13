@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Prisma } from "@prisma/client";
 import { prisma, type Tx } from "@/lib/prisma";
 import { ApiError } from "@/lib/api";
+import { phoneProblem } from "@/lib/phone";
 
 /** Phones are matched on their last 10 digits, so local and international forms find the same guest. */
 // Guests and staff share one rule for matching phone numbers.
@@ -23,7 +24,11 @@ export const customerSchema = z.object({
     .string()
     .trim()
     .max(30)
-    .refine((v) => phoneKey(v).length >= 6, "Enter a phone number"),
+    .min(1, "Enter a phone number")
+    .superRefine((v, ctx) => {
+      const problem = phoneProblem(v);
+      if (problem) ctx.addIssue({ code: "custom", message: problem });
+    }),
   email: z
     .union([z.literal(""), z.string().trim().email("Enter a valid email")])
     .transform((v) => v || null)

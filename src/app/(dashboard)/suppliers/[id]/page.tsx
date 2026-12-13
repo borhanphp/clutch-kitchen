@@ -125,7 +125,7 @@ export default async function SupplierAccountPage({ params }: { params: Promise<
           [
             supplier.contactName,
             supplier.phone,
-            supplier.paymentTermsDays ? t("Pays in {n} days", { n: supplier.paymentTermsDays }) : t("Due on delivery"),
+            supplier.paymentTermsDays ? t(supplier.paymentTermsDays === 1 ? "Pays in {n} day" : "Pays in {n} days", { n: supplier.paymentTermsDays }) : t("Due on delivery"),
           ]
             .filter(Boolean)
             .join(" · ")
@@ -154,7 +154,7 @@ export default async function SupplierAccountPage({ params }: { params: Promise<
         {account.owed === 0 && account.credit > 0 ? (
           <Stat emphasis label={t("In credit")} value={fmt.money(account.credit)} sub={t("Paid ahead; the next bills come off this")} />
         ) : (
-          <Stat emphasis label={t("You owe")} value={fmt.money(account.owed)} sub={t("{n} unpaid bill(s)", { n: account.bills.length })} />
+          <Stat emphasis label={t("You owe")} value={fmt.money(account.owed)} sub={t(account.bills.length === 1 ? "{n} unpaid bill" : "{n} unpaid bills", { n: account.bills.length })} />
         )}
         <Stat label={t("Overdue")} value={fmt.money(account.overdue)} sub={account.overdue > 0 ? t("Past the due date") : t("Nothing overdue")} />
         <Stat label={t("Bought, last 30 days")} value={fmt.money(bought30)} />
@@ -186,11 +186,11 @@ export default async function SupplierAccountPage({ params }: { params: Promise<
                     <td className={td}>
                       <span className="mr-2 text-muted">{fmt.calendarDate(b.dueAt.toISOString())}</span>
                       {days < 0 ? (
-                        <Badge tone="bad">{t("{n} days overdue", { n: -days })}</Badge>
+                        <Badge tone="bad">{t((-days) === 1 ? "{n} day overdue" : "{n} days overdue", { n: -days })}</Badge>
                       ) : days === 0 ? (
                         <Badge tone="warn">{t("Due today")}</Badge>
                       ) : (
-                        <Badge>{t("in {n} days", { n: days })}</Badge>
+                        <Badge>{t(days === 1 ? "in {n} day" : "in {n} days", { n: days })}</Badge>
                       )}
                     </td>
                   </tr>

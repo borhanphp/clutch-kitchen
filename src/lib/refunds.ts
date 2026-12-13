@@ -9,7 +9,7 @@ import { changeStock } from "@/lib/inventory";
 import type { AppSettings } from "@/lib/settings";
 import { shiftForPayment } from "@/lib/shifts";
 import { refundLoyalty } from "@/lib/loyalty";
-import { lineRefund, refundable, shareOut, splitRefund, type RefundOrder } from "@/lib/refund-math";
+import { leftByMethod, lineRefund, refundable, shareOut, splitRefund, type RefundOrder } from "@/lib/refund-math";
 
 const TX_OPTIONS = { timeout: 20_000, maxWait: 10_000 };
 
@@ -55,6 +55,18 @@ export async function refundOrder(orderId: string, input: RefundInput, userId: s
     if (left <= 0) throw new ApiError(409, "This order has already been refunded in full");
     const amount = round2(input.amount);
     if (amount > left + 0.004) throw new ApiError(400, `You can refund at most ${left.toFixed(2)} on this order`);
+    // Money goes back the way it came in: no more cash than was paid in cash (less earlier cash refunds).
+    const [payments, earlier] = await Promise.all([
+      tx.payment.findMany({ where: { orderId }, select: { method: true, amount: true } }),
+      tx.refund.findMany({ where: { orderId }, select: { method: true, amount: true } }),
+    ]);
+    const byMethod = leftByMethod(
+      payments.map((p) => ({ method: p.method, amount: Number(p.amount) })),
+      earlier.map((r) => ({ method: r.method, amount: Number(r.amount) })),
+    );
+    if (amount > (byMethod[input.method] ?? 0) + 0.004) {
+      throw new ApiError(400, "That is more than the guest paid this way. Choose how they paid, or refund less.");
+    }
 
     // The items handed back, checked against what is left of each line.
     const ids = input.lines.map((l) => l.orderItemId);

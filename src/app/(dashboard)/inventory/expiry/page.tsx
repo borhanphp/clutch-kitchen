@@ -27,12 +27,12 @@ export default async function ExpiryPage({ searchParams }: { searchParams: Promi
 
   const when = (days: number) =>
     days < 0
-      ? t("Expired {n} days ago", { n: -days })
+      ? t((-days) === 1 ? "Expired {n} day ago" : "Expired {n} days ago", { n: -days })
       : days === 0
         ? t("Expires today")
         : days === 1
           ? t("Expires tomorrow")
-          : t("In {n} days", { n: days });
+          : t(days === 1 ? "In {n} day" : "In {n} days", { n: days });
 
   return (
     <div className="max-w-5xl">

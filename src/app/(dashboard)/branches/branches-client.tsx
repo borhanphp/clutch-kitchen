@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { Building2, Pencil, Plus } from "lucide-react";
 import { useToast } from "@/components/toast";
 import { useT } from "@/components/i18n-provider";
@@ -26,7 +25,6 @@ type Branch = {
 
 export function BranchesClient({ branches }: { branches: Branch[] }) {
   const t = useT();
-  const router = useRouter();
   const [editing, setEditing] = useState<Branch | "new" | null>(null);
 
   return (
@@ -84,7 +82,6 @@ export function BranchesClient({ branches }: { branches: Branch[] }) {
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);
-            router.refresh();
           }}
         />
       ) : null}
@@ -112,8 +109,8 @@ function BranchModal({ branch, onClose, onSaved }: { branch: Branch | null; onCl
     e.preventDefault();
     setBusy(true);
     const res = branch
-      ? await api(`/api/branches/${branch.id}`, { method: "PATCH", body: form })
-      : await api("/api/branches", { body: form });
+      ? await api(`/api/branches/${branch.id}`, { method: "PATCH", body: form, refresh: true })
+      : await api("/api/branches", { body: form, refresh: true });
     setBusy(false);
     if (!res.ok) return toast.error(res.error);
     toast.success(branch ? t("{name} updated", { name: form.name }) : t("Branch {name} opened", { name: form.name }));

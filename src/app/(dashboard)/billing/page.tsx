@@ -27,8 +27,8 @@ export default async function BillingPage() {
     <div className="max-w-4xl">
       <PageHeader title={t("Billing")} description={t("Your Clutch Kitchen package and invoices. Pay by bKash or bank transfer and send us the transaction ID.")} />
       <div className="mb-4 grid gap-3 sm:grid-cols-3">
-        <Stat label={t("Package")} value={tenant.plan.charAt(0) + tenant.plan.slice(1).toLowerCase()} sub={t("{n} open branch(es)", { n: branches })} />
-        <Stat label={t("To pay")} value={fmt.money(due)} sub={unpaid.length ? t("{n} unpaid invoice(s)", { n: unpaid.length }) : t("All paid")} />
+        <Stat label={t("Package")} value={tenant.plan.charAt(0) + tenant.plan.slice(1).toLowerCase()} sub={t(branches === 1 ? "{n} open branch" : "{n} open branches", { n: branches })} />
+        <Stat label={t("To pay")} value={fmt.money(due)} sub={unpaid.length ? t(unpaid.length === 1 ? "{n} unpaid invoice" : "{n} unpaid invoices", { n: unpaid.length }) : t("All paid")} />
         <Stat label={t("Account")} value={t(tenant.status === "PAST_DUE" ? "Payment overdue" : tenant.status === "TRIAL" ? "Trial" : tenant.status === "ACTIVE" ? "Active" : "Suspended")} />
       </div>
       {invoices.length === 0 ? (
@@ -50,9 +50,9 @@ export default async function BillingPage() {
                 const dueYmd = i.dueDate.toISOString().slice(0, 10);
                 const lines = [
                   [t("Package"), Number(i.planFee)],
-                  [t("{n} extra branch(es)", { n: i.branchCount - 1 }), Number(i.extraBranchFee)],
+                  [t((i.branchCount - 1) === 1 ? "{n} extra branch" : "{n} extra branches", { n: i.branchCount - 1 }), Number(i.extraBranchFee)],
                   [t("Installation"), Number(i.installFee)],
-                  [t("{n} online orders", { n: i.onlineOrders }), Number(i.onlineOrderFee)],
+                  [t(i.onlineOrders === 1 ? "{n} online order" : "{n} online orders", { n: i.onlineOrders }), Number(i.onlineOrderFee)],
                   [t("Adjustment"), Number(i.adjustment)],
                 ].filter(([, v]) => v !== 0) as [string, number][];
                 return (

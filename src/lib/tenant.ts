@@ -11,7 +11,7 @@ import { rootPrisma } from "@/lib/prisma-root";
 //   admin.clutchkitchenbd.com                 → the platform admin, a separate app (../admin): none
 
 export { ROOT_DOMAIN, RESERVED_SLUGS, appOrigin, parseHost, type HostKind } from "@/lib/host";
-import { parseHost, type HostKind } from "@/lib/host";
+import { ROOT_DOMAIN, parseHost, type HostKind } from "@/lib/host";
 
 export type Tenant = { id: string; slug: string; name: string; plan: Plan; status: OrgStatus };
 
@@ -52,6 +52,12 @@ export async function tenantForHost(rawHost: string | null | undefined): Promise
   const value = await lookup(parseHost(rawHost));
   hostCache.set(key, { value, expires: Date.now() + TTL_MS });
   return value;
+}
+
+/** A restaurant by its slug, for the public restaurant website (../restaurant-website) and its API. */
+export async function tenantBySlug(slug: string): Promise<Tenant | null> {
+  if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(slug)) return null;
+  return tenantForHost(`${slug}.${ROOT_DOMAIN}`);
 }
 
 async function tenantById(id: string): Promise<Tenant | null> {

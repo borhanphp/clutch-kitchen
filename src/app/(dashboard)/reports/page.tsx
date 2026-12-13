@@ -116,7 +116,7 @@ export default async function ReportsPage({
               ? t("{gross} gross − {disc} discounts − {refunds} refunds", { gross: fmt.money(sales.grossSales), disc: fmt.money(sales.discounts), refunds: fmt.money(sales.refunds) })
               : sales.discounts
                 ? t("{gross} gross − {disc} discounts", { gross: fmt.money(sales.grossSales), disc: fmt.money(sales.discounts) })
-                : t("{n} orders", { n: sales.orderCount })
+                : t(sales.orderCount === 1 ? "{n} order" : "{n} orders", { n: sales.orderCount })
           } />
         {profit ? (
           <>
@@ -190,7 +190,7 @@ export default async function ReportsPage({
         {report.sources.some((s) => s.name === "STOREFRONT") ? (
           <Card>
             <CardHeader title={t("Sales channels")} description={t("Net sales")} />
-            <BarList rows={report.sources.map((s) => ({ name: s.name === "STOREFRONT" ? t("Online") : t("In store"), amount: s.amount, sub: t("{n} orders", { n: s.count }) }))} format={fmt.money} empty={t("No sales")} />
+            <BarList rows={report.sources.map((s) => ({ name: s.name === "STOREFRONT" ? t("Online") : t("In store"), amount: s.amount, sub: t(s.count === 1 ? "{n} order" : "{n} orders", { n: s.count }) }))} format={fmt.money} empty={t("No sales")} />
           </Card>
         ) : null}
         <Card>
@@ -203,11 +203,11 @@ export default async function ReportsPage({
         </Card>
         <Card>
           <CardHeader title={t("Staff")} description={t("Net sales rung up")} />
-          <BarList rows={report.staff.map((s) => ({ name: s.name, amount: s.amount, sub: t("{n} orders", { n: s.count }) }))} format={fmt.money} empty={t("No sales")} />
+          <BarList rows={report.staff.map((s) => ({ name: s.name, amount: s.amount, sub: t(s.count === 1 ? "{n} order" : "{n} orders", { n: s.count }) }))} format={fmt.money} empty={t("No sales")} />
         </Card>
         <Card>
           <CardHeader title={t("Order types")} description={t("Net sales")} />
-          <BarList rows={report.orderTypes.map((o) => ({ name: t(enumLabel(o.name)), amount: o.amount, sub: t("{n} orders", { n: o.count }) }))} format={fmt.money} empty={t("No sales")} />
+          <BarList rows={report.orderTypes.map((o) => ({ name: t(enumLabel(o.name)), amount: o.amount, sub: t(o.count === 1 ? "{n} order" : "{n} orders", { n: o.count }) }))} format={fmt.money} empty={t("No sales")} />
         </Card>
         {profit ? (
           <Card className="lg:col-span-2">

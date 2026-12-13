@@ -8,6 +8,7 @@ import { useT } from "@/components/i18n-provider";
 import { ConfirmDialog, Modal } from "@/components/modal";
 import { Button, Field, Input, TextArea } from "@/components/ui";
 import { api } from "@/lib/client-api";
+import { phoneProblem } from "@/lib/phone";
 
 type Form = { id: string; name: string; phone: string; email: string; address: string; note: string };
 
@@ -18,18 +19,18 @@ export function CustomerActions({ customer, canEdit, canDelete }: { customer: Fo
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [form, setForm] = useState(customer);
+  const phoneError = phoneProblem(form.phone);
   const [busy, setBusy] = useState(false);
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
     const { id, ...body } = form;
-    const res = await api(`/api/customers/${id}`, { method: "PATCH", body });
+    const res = await api(`/api/customers/${id}`, { method: "PATCH", body, refresh: true });
     setBusy(false);
     if (!res.ok) return toast.error(res.error);
     toast.success(t("Customer updated"));
     setEditing(false);
-    router.refresh();
   }
 
   return (
@@ -57,7 +58,7 @@ export function CustomerActions({ customer, canEdit, canDelete }: { customer: Fo
           <Field label={t("Name")}>
             <Input value={form.name} maxLength={80} onChange={(e) => setForm({ ...form, name: e.target.value })} />
           </Field>
-          <Field label={t("Phone")}>
+          <Field label={t("Phone")} error={phoneError ? t(phoneError) : null}>
             <Input type="tel" required value={form.phone} maxLength={30} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
           </Field>
           <Field label={t("Email")} className="sm:col-span-2">
@@ -73,7 +74,7 @@ export function CustomerActions({ customer, canEdit, canDelete }: { customer: Fo
             <Button type="button" variant="secondary" onClick={() => setEditing(false)}>
               {t("Cancel")}
             </Button>
-            <Button type="submit" disabled={busy}>
+            <Button type="submit" disabled={busy || !!phoneError}>
               {busy ? t("Saving…") : t("Save")}
             </Button>
           </div>
@@ -103,7 +104,6 @@ export function CustomerActions({ customer, canEdit, canDelete }: { customer: Fo
 export function PointsAdjust({ customerId, balance }: { customerId: string; balance: number }) {
   const t = useT();
   const toast = useToast();
-  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<"add" | "remove">("add");
   const [points, setPoints] = useState("");
@@ -115,14 +115,13 @@ export function PointsAdjust({ customerId, balance }: { customerId: string; bala
   async function save() {
     if (!valid) return;
     setBusy(true);
-    const res = await api(`/api/customers/${customerId}/points`, { body: { points: mode === "add" ? n : -n, note } });
+    const res = await api(`/api/customers/${customerId}/points`, { body: { points: mode === "add" ? n : -n, note }, refresh: true });
     setBusy(false);
     if (!res.ok) return toast.error(res.error);
     toast.success(t("Points updated"));
     setOpen(false);
     setPoints("");
     setNote("");
-    router.refresh();
   }
 
   return (
@@ -134,7 +133,7 @@ export function PointsAdjust({ customerId, balance }: { customerId: string; bala
         open={open}
         onClose={() => setOpen(false)}
         title={t("Adjust points")}
-        description={t("Balance: {n} points", { n: balance })}
+        description={t(balance === 1 ? "Balance: {n} point" : "Balance: {n} points", { n: balance })}
         size="sm"
         footer={
           <>
@@ -165,7 +164,7 @@ export function PointsAdjust({ customerId, balance }: { customerId: string; bala
               </button>
             ))}
           </div>
-          <Field label={t("Points")} hint={mode === "remove" && n > balance ? t("They only have {n} points.", { n: balance }) : undefined}>
+          <Field label={t("Points")} hint={mode === "remove" && n > balance ? t(balance === 1 ? "They only have {n} point." : "They only have {n} points.", { n: balance }) : undefined}>
             <Input type="number" min="1" step="1" value={points} onChange={(e) => setPoints(e.target.value)} className="num" />
           </Field>
           <Field label={t("Reason")}>

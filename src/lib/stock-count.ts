@@ -5,6 +5,7 @@ import { audit } from "@/lib/audit";
 import { lockInventoryItem, setStock } from "@/lib/inventory";
 import { currentBranchId } from "@/lib/branch";
 import { round4 } from "@/lib/stock-math";
+import { countOf } from "@/lib/format";
 
 const TX_OPTIONS = { timeout: 30_000, maxWait: 10_000 };
 
@@ -75,7 +76,7 @@ export async function recordStockCount(input: StockCountInput, userId: string) {
         action: "inventory.count",
         entity: "StockCount",
         entityId: count.id,
-        summary: `Counted ${lines.length} item(s); ${changed} differed from the system, net ${varianceValue >= 0 ? "+" : ""}${varianceValue.toFixed(2)}`,
+        summary: `Counted ${countOf(lines.length, "item", "items")}; ${changed} differed from the system, net ${varianceValue >= 0 ? "+" : ""}${varianceValue.toFixed(2)}`,
       },
       tx,
     );

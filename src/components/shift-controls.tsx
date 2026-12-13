@@ -18,7 +18,6 @@ const parse = (v: string) => (v.trim() === "" ? NaN : Number(v));
 export function OpenShiftModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const t = useT();
   const toast = useToast();
-  const router = useRouter();
   const [cash, setCash] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -28,14 +27,13 @@ export function OpenShiftModal({ open, onClose }: { open: boolean; onClose: () =
   async function submit() {
     if (!valid) return;
     setBusy(true);
-    const res = await api("/api/shifts", { body: { openingCash: amount, note } });
+    const res = await api("/api/shifts", { body: { openingCash: amount, note }, refresh: true });
     setBusy(false);
     if (!res.ok) return toast.error(res.error);
     toast.success(t("Shift opened"));
     setCash("");
     setNote("");
     onClose();
-    router.refresh();
   }
 
   return (
@@ -82,7 +80,6 @@ export function OpenShiftModal({ open, onClose }: { open: boolean; onClose: () =
 export function CashMoveModal({ shiftId, open, onClose }: { shiftId: string; open: boolean; onClose: () => void }) {
   const t = useT();
   const toast = useToast();
-  const router = useRouter();
   const [type, setType] = useState<"PAY_OUT" | "PAY_IN">("PAY_OUT");
   const [amountText, setAmountText] = useState("");
   const [reason, setReason] = useState("");
@@ -93,14 +90,13 @@ export function CashMoveModal({ shiftId, open, onClose }: { shiftId: string; ope
   async function submit() {
     if (!valid) return;
     setBusy(true);
-    const res = await api(`/api/shifts/${shiftId}/cash`, { body: { type, amount, reason } });
+    const res = await api(`/api/shifts/${shiftId}/cash`, { body: { type, amount, reason }, refresh: true });
     setBusy(false);
     if (!res.ok) return toast.error(res.error);
     toast.success(type === "PAY_IN" ? t("Cash paid in") : t("Cash paid out"));
     setAmountText("");
     setReason("");
     onClose();
-    router.refresh();
   }
 
   return (
@@ -400,7 +396,7 @@ export function ShiftBar({
       <div className="mb-4 flex flex-wrap items-center gap-2 rounded-card border border-line bg-surface px-4 py-2 text-sm">
         <span className="size-2 rounded-full bg-good" aria-hidden />
         <Link href={`/shifts/${shift.id}`} className="flex-1 text-ink-2 hover:text-ink hover:underline">
-          {t("Shift open since {time} · {n} orders", { time: fmt.time(shift.openedAt), n: shift.orders })}
+          {t(shift.orders === 1 ? "Shift open since {time} · {n} order" : "Shift open since {time} · {n} orders", { time: fmt.time(shift.openedAt), n: shift.orders })}
         </Link>
         <Button size="sm" variant="ghost" icon={ArrowUpFromLine} onClick={() => setMoving(true)}>
           {t("Pay in / out")}

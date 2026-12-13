@@ -54,3 +54,8 @@ export function enumLabel(value: string) {
     .map((w) => w[0].toUpperCase() + w.slice(1))
     .join(" ");
 }
+
+/** "1 item", "3 items": a count with the right English noun (audit summaries and other stored text). */
+export function countOf(n: number, one: string, many: string) {
+  return `${n} ${n === 1 ? one : many}`;
+}

@@ -9,7 +9,7 @@ export const ROOT_DOMAIN = (process.env.ROOT_DOMAIN || "clutchkitchenbd.com").to
 
 // Subdomains no organization may take as its slug.
 export const RESERVED_SLUGS = new Set([
-  "www", "admin", "app", "api", "tenants", "mail", "static", "status", "help", "docs", "blog", "localhost",
+  "www", "admin", "app", "api", "order", "tenants", "mail", "static", "status", "help", "docs", "blog", "localhost",
 ]);
 
 export type HostKind =

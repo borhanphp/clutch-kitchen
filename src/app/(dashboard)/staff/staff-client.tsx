@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import type { Role } from "@prisma/client";
 import { KeyRound, Pencil, Plus, Power, ShieldCheck, Trash2 } from "lucide-react";
 import { useApp } from "@/components/app-context";
@@ -46,7 +45,6 @@ const ROLE_HELP: Record<Role, string> = {
 const PASSWORD_MIN = 8;
 
 export function StaffClient({ users, currentUserId, assignable }: { users: User[]; currentUserId: string; assignable: Role[] }) {
-  const router = useRouter();
   const toast = useToast();
   const { fmt, branches } = useApp();
   const t = useT();
@@ -60,13 +58,12 @@ export function StaffClient({ users, currentUserId, assignable }: { users: User[
   const [confirm, setConfirm] = useState<{ title: string; body: string; label: string; run: () => Promise<void> } | null>(null);
 
   async function patch(user: User, body: object, success: string) {
-    const res = await api(`/api/staff/${user.id}`, { method: "PATCH", body });
+    const res = await api(`/api/staff/${user.id}`, { method: "PATCH", body, refresh: true });
     if (!res.ok) {
       toast.error(res.error);
       return false;
     }
     toast.success(success);
-    router.refresh();
     return true;
   }
 
@@ -158,11 +155,10 @@ export function StaffClient({ users, currentUserId, assignable }: { users: User[
                               body: t("This permanently removes the account."),
                               label: t("Delete"),
                               run: async () => {
-                                const res = await api(`/api/staff/${u.id}`, { method: "DELETE" });
+                                const res = await api(`/api/staff/${u.id}`, { method: "DELETE", refresh: true });
                                 if (!res.ok) return toast.error(res.error);
                                 toast.success(t("{name} deleted", { name: u.name }));
                                 setConfirm(null);
-                                router.refresh();
                               },
                             })
                           }
@@ -188,7 +184,6 @@ export function StaffClient({ users, currentUserId, assignable }: { users: User[
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);
-            router.refresh();
           }}
         />
       ) : null}
@@ -238,8 +233,8 @@ function UserModal({ user, assignable, onClose, onSaved }: { user: User | null; 
     const login = { email: form.email, phone: form.phone, username: form.username };
     const withBranches = pickBranches ? { branchIds } : {};
     const res = user
-      ? await api(`/api/staff/${user.id}`, { method: "PATCH", body: { name: form.name, role: form.role, ...login, ...withBranches } })
-      : await api("/api/staff", { body: { ...form, ...withBranches } });
+      ? await api(`/api/staff/${user.id}`, { method: "PATCH", body: { name: form.name, role: form.role, ...login, ...withBranches }, refresh: true })
+      : await api("/api/staff", { body: { ...form, ...withBranches }, refresh: true });
     setBusy(false);
     if (!res.ok) return toast.error(res.error);
     toast.success(user ? t("{name} updated", { name: form.name }) : t("Account created for {name}", { name: form.name }));

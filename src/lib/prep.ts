@@ -7,6 +7,7 @@ import { currentBranchId } from "@/lib/branch";
 import { grossUp, round4 } from "@/lib/stock-math";
 import type { AppSettings } from "@/lib/settings";
 import { expiryFor, recordBatch } from "@/lib/expiry";
+import { countOf } from "@/lib/format";
 
 const TX_OPTIONS = { timeout: 20_000, maxWait: 10_000 };
 
@@ -131,7 +132,7 @@ export async function makeBatch(prepItemId: string, input: z.infer<typeof makeBa
         action: "inventory.prep",
         entity: "InventoryItem",
         entityId: prep.id,
-        summary: `Made ${label} from ${prep.prepComponents.length} ingredient(s), cost ${cost.toFixed(2)}`,
+        summary: `Made ${label} from ${countOf(prep.prepComponents.length, "ingredient", "ingredients")}, cost ${cost.toFixed(2)}`,
       },
       tx,
     );

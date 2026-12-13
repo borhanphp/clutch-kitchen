@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import {
   ArchiveRestore,
   BarChart3,
@@ -97,7 +97,6 @@ export function InventoryClient({
   filter: "all" | "low" | "archived";
   query: string;
 }) {
-  const router = useRouter();
   const pathname = usePathname();
   const toast = useToast();
   const { fmt, can } = useApp();
@@ -123,10 +122,9 @@ export function InventoryClient({
   const lowCount = items.filter((i) => !i.archived && isLow(i)).length;
 
   async function restore(item: Item) {
-    const res = await api(`/api/inventory/${item.id}`, { method: "PATCH", body: { archived: false } });
+    const res = await api(`/api/inventory/${item.id}`, { method: "PATCH", body: { archived: false }, refresh: true });
     if (!res.ok) return toast.error(res.error);
     toast.success(t("{name} restored", { name: item.name }));
-    router.refresh();
   }
 
   return (
@@ -254,9 +252,9 @@ export function InventoryClient({
                       {item.isPrep
                         ? t("Made in-house · {qty} per batch", { qty: `${fmt.number(item.batchYield ?? 0, 3)} ${item.unit}` })
                         : (item.supplierName ?? t("No supplier"))}
-                      {item.usedIn ? ` · ${t("in {n} recipe(s)", { n: item.usedIn })}` : ""}
-                      {item.usedInPreps ? ` · ${t("in {n} prep item(s)", { n: item.usedInPreps })}` : ""}
-                      {item.usedInOptions ? ` · ${t("in {n} option(s)", { n: item.usedInOptions })}` : ""}
+                      {item.usedIn ? ` · ${t(item.usedIn === 1 ? "in {n} recipe" : "in {n} recipes", { n: item.usedIn })}` : ""}
+                      {item.usedInPreps ? ` · ${t(item.usedInPreps === 1 ? "in {n} prep item" : "in {n} prep items", { n: item.usedInPreps })}` : ""}
+                      {item.usedInOptions ? ` · ${t(item.usedInOptions === 1 ? "in {n} option" : "in {n} options", { n: item.usedInOptions })}` : ""}
                       {item.trimLossPercent > 0 ? ` · ${t("{pct}% trim loss", { pct: item.trimLossPercent })}` : ""}
                     </p>
                   </td>
@@ -320,7 +318,6 @@ export function InventoryClient({
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);
-            router.refresh();
           }}
         />
       ) : null}
@@ -330,7 +327,6 @@ export function InventoryClient({
           onClose={() => setAdjusting(null)}
           onSaved={() => {
             setAdjusting(null);
-            router.refresh();
           }}
         />
       ) : null}
@@ -343,7 +339,6 @@ export function InventoryClient({
           onClose={() => setMaking(null)}
           onSaved={() => {
             setMaking(null);
-            router.refresh();
           }}
         />
       ) : null}
@@ -353,7 +348,7 @@ export function InventoryClient({
         title={t("Remove {name}?", { name: removing?.name ?? "" })}
         description={
           removing && removing.usedIn + removing.usedInPreps + removing.usedInOptions > 0
-            ? t("This item is used in {n} recipe(s), prep item(s) or option(s). Remove it from those first.", {
+            ? t("This item is still used in recipes, prep items or dish options ({n} in all). Remove it from those first.", {
                 n: removing.usedIn + removing.usedInPreps + removing.usedInOptions,
               })
             : t("Items with stock history are archived (and can be restored). Items with no history are deleted.")
@@ -362,11 +357,10 @@ export function InventoryClient({
         danger
         onConfirm={async () => {
           if (!removing) return;
-          const res = await api<{ archived: boolean }>(`/api/inventory/${removing.id}`, { method: "DELETE" });
+          const res = await api<{ archived: boolean }>(`/api/inventory/${removing.id}`, { method: "DELETE", refresh: true });
           if (!res.ok) return toast.error(res.error);
           toast.success(res.data.archived ? t("{name} archived", { name: removing.name }) : t("{name} deleted", { name: removing.name }));
           setRemoving(null);
-          router.refresh();
         }}
       />
     </div>
@@ -442,8 +436,8 @@ function ItemModal({
       ...(isPrep || item?.isPrep ? { prep } : {}),
     };
     const res = item
-      ? await api(`/api/inventory/${item.id}`, { method: "PATCH", body: base })
-      : await api("/api/inventory", { body: { ...base, quantity: Number(form.quantity) || 0 } });
+      ? await api(`/api/inventory/${item.id}`, { method: "PATCH", body: base, refresh: true })
+      : await api("/api/inventory", { body: { ...base, quantity: Number(form.quantity) || 0 }, refresh: true });
     setBusy(false);
     if (!res.ok) return toast.error(res.error);
     toast.success(item ? t("{name} updated", { name: form.name }) : t("{name} added", { name: form.name }));
@@ -596,6 +590,7 @@ function MakeBatchModal({
     setBusy(true);
     const res = await api(`/api/inventory/${item.id}/prep`, {
       body: { batches: n, produced: Number(produced) > 0 ? Number(produced) : undefined, note: note || undefined },
+      refresh: true,
     });
     setBusy(false);
     if (!res.ok) return toast.error(res.error);
@@ -696,7 +691,7 @@ function AdjustModal({ item, onClose, onSaved }: { item: Item; onClose: () => vo
   async function save(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
-    const res = await api(`/api/inventory/${item.id}/adjust`, { body: { mode, quantity: n, note: note || undefined } });
+    const res = await api(`/api/inventory/${item.id}/adjust`, { body: { mode, quantity: n, note: note || undefined }, refresh: true });
     setBusy(false);
     if (!res.ok) return toast.error(res.error);
     toast.success(mode === "waste" ? t("Logged {qty} of {name} as waste", { qty: `${n} ${item.unit}`, name: item.name }) : t("{name} updated", { name: item.name }));
@@ -708,7 +703,16 @@ function AdjustModal({ item, onClose, onSaved }: { item: Item; onClose: () => vo
       <form onSubmit={save}>
         <div className="grid grid-cols-3 rounded-lg bg-sunken p-0.5">
           {MODES.map((m) => (
-            <button key={m.id} type="button" onClick={() => setMode(m.id)} className={cn("rounded-md py-1.5 text-[13px] font-medium", mode === m.id ? "bg-surface shadow-sm" : "text-muted")}>
+            <button
+              key={m.id}
+              type="button"
+              // The number means something else on each tab (-50 to remove, 50 wasted, 50 counted): start over.
+              onClick={() => {
+                if (m.id !== mode) setQty("");
+                setMode(m.id);
+              }}
+              className={cn("rounded-md py-1.5 text-[13px] font-medium", mode === m.id ? "bg-surface shadow-sm" : "text-muted")}
+            >
               {t(m.label)}
             </button>
           ))}
@@ -723,7 +727,7 @@ function AdjustModal({ item, onClose, onSaved }: { item: Item; onClose: () => vo
         <Field className="mt-3" label={mode === "waste" ? t("Reason") : t("Note (optional)")}>
           <Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} placeholder={mode === "waste" ? t("e.g. Spoiled, dropped, expired") : t("e.g. Found extra in walk-in")} required={mode === "waste"} />
         </Field>
-        {qty !== "" && !Number.isNaN(n) ? (
+        {qty !== "" && !Number.isNaN(n) && (mode === "delta" || n >= 0) ? (
           <p className={cn("mt-3 text-[13px]", next < 0 ? "text-bad" : "text-muted")}>
             {t("New level:")} <span className="num font-medium text-ink">{fmt.number(next, 3)} {item.unit}</span>
             {mode === "waste" && n > 0 ? ` · ${t("loss {amount}", { amount: fmt.money(n * item.unitCost) })}` : ""}

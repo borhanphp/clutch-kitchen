@@ -149,8 +149,17 @@ export function ButtonLink({
 const fieldBase =
   "w-full rounded-lg border border-line-strong bg-surface px-3 text-sm text-ink outline-none transition placeholder:text-faint focus:border-ink focus:ring-3 focus:ring-ink/10 disabled:bg-sunken disabled:text-muted";
 
-export function Input({ className, ...props }: React.InputHTMLAttributes<HTMLInputElement>) {
-  return <input className={cn(fieldBase, "h-9", className)} {...props} />;
+export function Input({ className, onChange, ...props }: React.InputHTMLAttributes<HTMLInputElement>) {
+  // Number boxes: typing 250 into a box showing 0 gave "0250". Leading zeros go ("0.5" stays).
+  const handle =
+    props.type === "number" && onChange
+      ? (e: React.ChangeEvent<HTMLInputElement>) => {
+          const tidy = e.target.value.replace(/^(-?)0+(?=\d)/, "$1");
+          if (tidy !== e.target.value) e.target.value = tidy;
+          onChange(e);
+        }
+      : onChange;
+  return <input className={cn(fieldBase, "h-9", className)} onChange={handle} {...props} />;
 }
 
 export function Select({
@@ -173,12 +182,15 @@ export function Field({
   label,
   htmlFor,
   hint,
+  error,
   className,
   children,
 }: {
   label: string;
   htmlFor?: string;
   hint?: React.ReactNode;
+  /** Why the value cannot be saved; shown in place of the hint, so a greyed-out button is never unexplained. */
+  error?: string | null;
   className?: string;
   children: React.ReactNode;
 }) {
@@ -188,7 +200,13 @@ export function Field({
         {label}
       </label>
       {children}
-      {hint ? <p className="mt-1 text-xs text-muted">{hint}</p> : null}
+      {error ? (
+        <p role="alert" className="mt-1 text-xs text-bad">
+          {error}
+        </p>
+      ) : hint ? (
+        <p className="mt-1 text-xs text-muted">{hint}</p>
+      ) : null}
     </div>
   );
 }

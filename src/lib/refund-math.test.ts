@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lineRefund, pointsToTakeBack, refundable, shareOut, splitRefund, suggestRefund, type RefundOrder } from "./refund-math";
+import { leftByMethod, lineRefund, pointsToTakeBack, refundable, shareOut, splitRefund, suggestRefund, type RefundOrder } from "./refund-math";
 
 // 1000 of food, 10% off (900), 5% tax (45), 55 tip: total 1000.
 const order: RefundOrder = { subtotal: 1000, discount: 100, tax: 45, tip: 55, total: 1000, refunded: 0 };
@@ -35,5 +35,25 @@ describe("refunds", () => {
     expect(pointsToTakeBack(10, 250, 1000)).toBe(2);
     expect(pointsToTakeBack(10, 1000, 1000)).toBe(10);
     expect(pointsToTakeBack(0, 500, 1000)).toBe(0);
+  });
+});
+
+describe("refund limits by payment method", () => {
+  it("never pays out more cash than came in as cash", () => {
+    // Order #1002: 500 by card, 256 in cash.
+    const left = leftByMethod([{ method: "CARD", amount: 500 }, { method: "CASH", amount: 256 }], []);
+    expect(left).toEqual({ CARD: 500, CASH: 256 });
+  });
+
+  it("takes earlier refunds off the method they were paid back by", () => {
+    const left = leftByMethod(
+      [{ method: "CARD", amount: 500 }, { method: "CASH", amount: 256 }],
+      [{ method: "CASH", amount: 200 }, { method: "CARD", amount: 100.1 }],
+    );
+    expect(left).toEqual({ CARD: 399.9, CASH: 56 });
+  });
+
+  it("has nothing left for a method the guest did not pay with", () => {
+    expect(leftByMethod([{ method: "CARD", amount: 50 }], []).CASH).toBeUndefined();
   });
 });

@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { Pencil, Plus, Trash2, Wallet } from "lucide-react";
 import { useApp } from "@/components/app-context";
 import { useToast } from "@/components/toast";
@@ -64,7 +63,6 @@ export function ExpensesClient({
   byCategory: { name: string; amount: number }[];
   today: string;
 }) {
-  const router = useRouter();
   const toast = useToast();
   const { fmt, branches } = useApp();
   const t = useT();
@@ -89,7 +87,7 @@ export function ExpensesClient({
         }
       />
 
-      <div className="grid gap-4 xl:grid-cols-[1fr_320px]">
+      <div className="grid gap-4 2xl:grid-cols-[1fr_300px]">
         <div className="min-w-0">
           <form className="mb-4 grid gap-2 rounded-card border border-line bg-surface p-3 sm:grid-cols-2 lg:grid-cols-[repeat(4,minmax(0,160px))_1fr_auto]">
             {canAll ? (
@@ -132,7 +130,6 @@ export function ExpensesClient({
                   <th className={th}>{t("Date")}</th>
                   <th className={th}>{t("Category")}</th>
                   <th className={th}>{t("Note")}</th>
-                  <th className={th}>{t("By")}</th>
                   <th className={`${th} text-right`}>{t("Amount")}</th>
                   <th className={th} />
                 </tr>
@@ -140,18 +137,20 @@ export function ExpensesClient({
               <tbody>
                 {expenses.map((e) => (
                   <tr key={e.id} className={tbodyRow}>
-                    <td className={`${td} whitespace-nowrap`}>{fmt.calendarDate(e.date)}</td>
+                    <td className={`${td} whitespace-nowrap`}>
+                      <div>{fmt.calendarDate(e.date)}</div>
+                      <div className="text-[12px] text-muted">{e.createdBy}</div>
+                    </td>
                     <td className={td}>
                       <Badge>{t(enumLabel(e.category))}</Badge>
                     </td>
-                    <td className={`${td} max-w-xs truncate text-muted`}>
+                    <td className={`${td} min-w-[10rem] break-words text-muted`}>
                       {canAll ? <span className="mr-1.5 text-ink-2">{e.branchName ?? t("Whole restaurant")} ·</span> : null}
                       {e.note || "—"}
                     </td>
-                    <td className={`${td} text-muted`}>{e.createdBy}</td>
-                    <td className={`${td} num text-right font-medium`}>{fmt.money(e.amount)}</td>
-                    <td className={`${td} text-right`}>
-                      <div className="flex justify-end gap-1">
+                    <td className={`${td} num whitespace-nowrap text-right font-medium`}>{fmt.money(e.amount)}</td>
+                    <td className={`${td} w-px text-right`}>
+                      <div className="flex justify-end gap-0.5">
                         <Button size="sm" variant="ghost" icon={Pencil} onClick={() => setEditing(e)} aria-label={t("Edit expense")} />
                         <Button size="sm" variant="ghost" icon={Trash2} onClick={() => setDeleting(e)} aria-label={t("Delete expense")} />
                       </div>
@@ -178,7 +177,6 @@ export function ExpensesClient({
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);
-            router.refresh();
           }}
         />
       ) : null}
@@ -191,11 +189,10 @@ export function ExpensesClient({
         danger
         onConfirm={async () => {
           if (!deleting) return;
-          const res = await api(`/api/expenses/${deleting.id}`, { method: "DELETE" });
+          const res = await api(`/api/expenses/${deleting.id}`, { method: "DELETE", refresh: true });
           if (!res.ok) return toast.error(res.error);
           toast.success(t("Expense deleted"));
           setDeleting(null);
-          router.refresh();
         }}
       />
     </div>
@@ -227,7 +224,7 @@ function ExpenseModal({ expense, today, onClose, onSaved }: { expense: Expense |
       note: form.note || undefined,
       ...(pickBranch ? { branchId: form.branchId || null } : {}),
     };
-    const res = expense ? await api(`/api/expenses/${expense.id}`, { method: "PATCH", body }) : await api("/api/expenses", { body });
+    const res = expense ? await api(`/api/expenses/${expense.id}`, { method: "PATCH", body, refresh: true }) : await api("/api/expenses", { body, refresh: true });
     setBusy(false);
     if (!res.ok) return toast.error(res.error);
     toast.success(expense ? t("Expense updated") : t("Expense recorded"));
@@ -262,7 +259,7 @@ function ExpenseModal({ expense, today, onClose, onSaved }: { expense: Expense |
           <Input type="number" step="0.01" min="0.01" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} required />
         </Field>
         <Field label={t("Date")} className="sm:col-span-2">
-          <Input type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} required max="2999-12-31" />
+          <Input type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} required max={today} />
         </Field>
         <Field label={t("Note")} className="sm:col-span-2">
           <Input value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} maxLength={300} placeholder={t("e.g. November electricity bill")} />

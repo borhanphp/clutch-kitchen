@@ -3,6 +3,7 @@ import { StockDeductionMode } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { ApiError, parseBody, route } from "@/lib/api";
 import { audit } from "@/lib/audit";
+import { describeChanges } from "@/lib/audit-diff";
 import { isValidTimeZone } from "@/lib/dates";
 import { forgetSettings, getSettings } from "@/lib/settings";
 import { currentOrgId, requireTenant } from "@/lib/tenant";
@@ -70,14 +71,19 @@ export const PATCH = route("settings", async ({ req, session }) => {
   }
   await getSettings(); // makes sure this organization's row exists
   const orgId = await currentOrgId();
+  const before = await prisma.setting.findUniqueOrThrow({ where: { organizationId: orgId } });
   const updated = await prisma.setting.update({ where: { organizationId: orgId }, data: body });
   await forgetSettings();
-  await audit({
-    userId: session.user.id,
-    action: "settings.update",
-    entity: "Setting",
-    entityId: updated.id,
-    summary: `Updated settings: ${Object.keys(body).join(", ")}`,
-  });
+  // The form sends every field; the log names only those that changed, with old and new values.
+  const changes = describeChanges(before, updated, Object.keys(body));
+  if (changes) {
+    await audit({
+      userId: session.user.id,
+      action: "settings.update",
+      entity: "Setting",
+      entityId: updated.id,
+      summary: `Updated settings: ${changes}`,
+    });
+  }
   return { ...updated, taxRate: Number(updated.taxRate) };
 });

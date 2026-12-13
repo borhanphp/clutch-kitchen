@@ -6,6 +6,7 @@ import { branchCosts, changeStock, deductStock } from "@/lib/inventory";
 import { currentBranchId } from "@/lib/branch";
 import { addNeeds, roundNeeds, unitNeeds, type RecipeLine } from "@/lib/stock-math";
 import type { AppSettings } from "@/lib/settings";
+import { countOf } from "@/lib/format";
 
 const TX_OPTIONS = { timeout: 20_000, maxWait: 10_000 };
 
@@ -82,7 +83,7 @@ export async function recordUsage(input: RecordUsageInput, userId: string, setti
         action: "inventory.usage",
         entity: "UsageLog",
         entityId: log.id,
-        summary: `Recorded manual usage ${label}; deducted ${ordered.length} ingredient(s) from stock`,
+        summary: `Recorded manual usage ${label}; deducted ${countOf(ordered.length, "ingredient", "ingredients")} from stock`,
       },
       tx,
     );

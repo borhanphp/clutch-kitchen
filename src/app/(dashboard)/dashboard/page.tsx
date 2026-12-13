@@ -90,6 +90,9 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     .sort((a, b) => a.quantity / (a.reorderLevel || 1) - b.quantity / (b.reorderLevel || 1));
 
   const firstName = session.user.name.split(" ")[0];
+  // Restaurants set up with the owner's own name as theirs: ask for the real one.
+  const namedAfterOwner =
+    can(session.user.role, "settings") && settings.restaurantName.trim().toLowerCase() === session.user.name.trim().toLowerCase();
   const s = report.sales;
 
   return (
@@ -109,6 +112,19 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           </>
         }
       />
+
+      {namedAfterOwner ? (
+        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-card border border-warn/30 bg-warn-bg px-4 py-3 text-[13.5px] text-warn">
+          <p className="min-w-0 flex-1">
+            {t("Your restaurant is called “{name}”, the same as your own name. Receipts and purchase orders show this name.", {
+              name: settings.restaurantName,
+            })}
+          </p>
+          <ButtonLink href="/settings" size="sm" variant="secondary">
+            {t("Set the restaurant's name")}
+          </ButtonLink>
+        </div>
+      ) : null}
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Stat
@@ -164,7 +180,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         <Card>
           <CardHeader
             title={t("Low stock")}
-            description={lowStock.length ? t("{n} item(s) at or below reorder level", { n: lowStock.length }) : undefined}
+            description={lowStock.length ? t(lowStock.length === 1 ? "{n} item at or below reorder level" : "{n} items at or below reorder level", { n: lowStock.length }) : undefined}
             action={
               <Link href="/inventory?filter=low" className="text-[13px] font-medium text-ember-600 hover:underline">
                 {t("Inventory")}

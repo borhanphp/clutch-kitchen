@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { ExpenseCategory, type Prisma } from "@prisma/client";
-import { isYmd, ymdToDateColumn } from "@/lib/dates";
+import { isYmd, todayYmd, ymdToDateColumn } from "@/lib/dates";
+import { ApiError } from "@/lib/api";
+import { getSettings } from "@/lib/settings";
 
 export const expenseSchema = z.object({
   category: z.nativeEnum(ExpenseCategory),
@@ -10,6 +12,12 @@ export const expenseSchema = z.object({
   // Left out: the branch being worked in. null: the whole restaurant (owners only), e.g. head-office rent.
   branchId: z.string().min(1).nullable().optional(),
 });
+
+/** Expenses are money already spent: not dated after today, in the restaurant's time zone. */
+export async function assertNotFuture(date: string | undefined) {
+  if (!date) return;
+  if (date > todayYmd((await getSettings()).timezone)) throw new ApiError(400, "An expense cannot be dated in the future.");
+}
 
 export type ExpenseFilters = {
   category?: string | null;

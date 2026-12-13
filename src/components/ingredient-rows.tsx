@@ -21,7 +21,8 @@ export type IngredientDraft = { inventoryItemId: string; amount: string; unit: s
 
 export function toDraft(stock: StockOption | undefined, inventoryItemId: string, quantity: number): IngredientDraft {
   const unit = preferredUnit(stock?.unit ?? "", quantity);
-  return { inventoryItemId, amount: String(fromStockUnits(quantity, unit)), unit: unit.label };
+  // An amount of 0 shows as an empty box, not "0" to type after.
+  return { inventoryItemId, amount: quantity ? String(fromStockUnits(quantity, unit)) : "", unit: unit.label };
 }
 
 /** The draft's amount in the stock item's own unit (0 when blank). */

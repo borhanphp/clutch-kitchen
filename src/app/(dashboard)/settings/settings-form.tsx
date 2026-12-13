@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { useToast } from "@/components/toast";
 import { Button, Card, CardHeader, Field, Input, Select, TextArea } from "@/components/ui";
 import { api } from "@/lib/client-api";
@@ -33,7 +32,6 @@ export function SettingsForm({
   // null when the package has no online ordering.
   storefront: { url: string } | null;
 }) {
-  const router = useRouter();
   const toast = useToast();
   const t = useT();
   const [form, setForm] = useState({
@@ -110,11 +108,11 @@ export function SettingsForm({
             }
           : {}),
       },
+      refresh: true,
     });
     setBusy(false);
     if (!res.ok) return toast.error(res.error);
     toast.success(t("Settings saved"));
-    router.refresh();
   }
 
   return (

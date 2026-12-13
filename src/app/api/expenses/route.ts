@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { parseBody, route } from "@/lib/api";
 import { audit } from "@/lib/audit";
 import { ymdToDateColumn } from "@/lib/dates";
-import { expenseSchema, expenseWhere } from "@/lib/expenses";
+import { assertNotFuture, expenseSchema, expenseWhere } from "@/lib/expenses";
 import { branchView, canUseBranch, currentBranchId } from "@/lib/branch";
 import { ApiError } from "@/lib/api";
 
@@ -34,6 +34,7 @@ export const GET = route("expenses", async ({ req }) => {
 
 export const POST = route("expenses", async ({ req, session }) => {
   const body = await parseBody(req, expenseSchema);
+  await assertNotFuture(body.date);
   const branchId = body.branchId === undefined ? await currentBranchId() : body.branchId;
   if (!(await canUseBranch(branchId))) throw new ApiError(403, "You cannot record expenses for that branch");
   const expense = await prisma.expense.create({

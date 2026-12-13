@@ -175,8 +175,8 @@ export function ItemEditor({
           : undefined,
     };
     const res = item
-      ? await api(`/api/menu/items/${item.id}`, { method: "PATCH", body })
-      : await api("/api/menu/items", { body });
+      ? await api(`/api/menu/items/${item.id}`, { method: "PATCH", body, refresh: true })
+      : await api("/api/menu/items", { body, refresh: true });
     setBusy(false);
     if (!res.ok) return toast.error(res.error);
     toast.success(item ? t("{name} updated", { name: form.name }) : t("{name} added to the menu", { name: form.name }));

@@ -70,7 +70,7 @@ export async function updateBranch(tx: Tx, id: string, input: BranchInput) {
     ]);
     if (!others) throw new ApiError(409, "Keep at least one branch open");
     if (openOrders) throw new ApiError(409, `Settle or void the ${openOrders} open bill(s) in this branch first`);
-    if (openShifts) throw new ApiError(409, "Close the open cash drawer shift(s) in this branch first");
+    if (openShifts) throw new ApiError(409, "Close the open cash drawer shifts in this branch first");
     if (transfers) throw new ApiError(409, "Receive or cancel the stock transfers in transit for this branch first");
   }
   const after = await tx.branch.update({ where: { id }, data: input, select: branchSelect });

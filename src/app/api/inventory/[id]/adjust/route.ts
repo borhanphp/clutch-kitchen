@@ -69,7 +69,11 @@ export const POST = route<{ id: string }>("inventory:edit", async ({ req, params
         action: body.mode === "waste" ? "inventory.waste" : "inventory.adjust",
         entity: "InventoryItem",
         entityId: item.id,
-        summary: `${body.mode === "waste" ? "Wasted" : "Adjusted"} ${item.name} by ${delta > 0 ? "+" : ""}${delta} ${item.unit}${note ? ` (${note})` : ""}`,
+        // "Wasted 0.1 kg of Rice", not "Wasted Rice by -0.1 kg".
+        summary:
+          body.mode === "waste"
+            ? `Wasted ${-delta} ${item.unit} of ${item.name} (${current} → ${next} ${item.unit})${note ? `: ${note}` : ""}`
+            : `Adjusted ${item.name} by ${delta > 0 ? "+" : ""}${delta} ${item.unit} (${current} → ${next} ${item.unit})${note ? `: ${note}` : ""}`,
       },
       tx,
     );

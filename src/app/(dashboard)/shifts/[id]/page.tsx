@@ -75,7 +75,7 @@ export default async function ShiftReportPage({ params }: { params: Promise<{ id
       />
 
       <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat emphasis label={t("Takings")} value={fmt.money(takings)} sub={t("{n} orders", { n: totals.orders })} />
+        <Stat emphasis label={t("Takings")} value={fmt.money(takings)} sub={t(totals.orders === 1 ? "{n} order" : "{n} orders", { n: totals.orders })} />
         <Stat label={t("Expected cash")} value={fmt.money(expected)} sub={open ? t("So far") : t("When the shift closed")} />
         <Stat
           label={t("Counted")}

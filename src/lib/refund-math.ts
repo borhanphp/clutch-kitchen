@@ -49,3 +49,14 @@ export function pointsToTakeBack(earned: number, refundedTotal: number, orderTot
   if (!(earned > 0) || !(orderTotal > 0)) return 0;
   return Math.min(earned, Math.floor((earned * refundedTotal) / orderTotal + 1e-9));
 }
+
+/**
+ * Money that can still be paid back by each method: what the guest paid that way, less what was already
+ * refunded that way. A refund never hands out more cash than came in as cash, or the drawer stops adding up.
+ */
+export function leftByMethod(payments: { method: string; amount: number }[], refunds: { method: string; amount: number }[]) {
+  const left: Record<string, number> = {};
+  for (const p of payments) left[p.method] = (left[p.method] ?? 0) + p.amount;
+  for (const r of refunds) left[r.method] = (left[r.method] ?? 0) - r.amount;
+  return Object.fromEntries(Object.entries(left).map(([m, v]) => [m, Math.max(0, round2(v))])) as Record<string, number>;
+}

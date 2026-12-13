@@ -8,6 +8,7 @@ import { RangeInputError } from "@/lib/dates";
 import { getTenant, NoTenantError } from "@/lib/tenant";
 import { NoBranchError } from "@/lib/branch";
 import { isReadOnly } from "@/lib/plans";
+import { duplicateMessage } from "@/lib/db-errors";
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
@@ -92,11 +93,7 @@ export function errorResponse(error: unknown) {
   }
   if (error instanceof Prisma.PrismaClientKnownRequestError) {
     if (error.code === "P2002") {
-      const target = (error.meta?.target as string[] | undefined)?.join(", ");
-      return NextResponse.json(
-        { error: target ? `A record with this ${target} already exists` : "Duplicate record" },
-        { status: 409 },
-      );
+      return NextResponse.json({ error: duplicateMessage(error.meta) }, { status: 409 });
     }
     if (error.code === "P2025") {
       return NextResponse.json({ error: "Record not found" }, { status: 404 });
@@ -117,3 +114,4 @@ export function errorResponse(error: unknown) {
   console.error(error);
   return NextResponse.json({ error: "Something went wrong" }, { status: 500 });
 }
+

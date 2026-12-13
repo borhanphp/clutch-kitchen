@@ -72,11 +72,10 @@ export function OnlineOrdersClient({ orders, enabled }: { orders: Order[]; enabl
 
   async function act(o: Order, body: object, ok: string) {
     setBusy(o.id);
-    const res = await api(`/api/online-orders/${o.id}`, { method: "PATCH", body });
+    const res = await api(`/api/online-orders/${o.id}`, { method: "PATCH", body, refresh: true });
     setBusy(null);
     if (!res.ok) return toast.error(res.error);
     toast.success(ok);
-    router.refresh();
     return true;
   }
 

@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { Check, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui";
 import { ConfirmDialog } from "@/components/modal";
@@ -12,15 +11,13 @@ import { api } from "@/lib/client-api";
 export function BatchActions({ batchId, label, value }: { batchId: string; label: string; value: string }) {
   const t = useT();
   const toast = useToast();
-  const router = useRouter();
   const [confirm, setConfirm] = useState<"waste" | "used" | null>(null);
 
   async function run(action: "waste" | "used") {
-    const res = await api(`/api/stock-batches/${batchId}/close`, { body: { action } });
+    const res = await api(`/api/stock-batches/${batchId}/close`, { body: { action }, refresh: true });
     if (!res.ok) return toast.error(res.error);
     toast.success(action === "waste" ? t("Logged as waste") : t("Marked as used"));
     setConfirm(null);
-    router.refresh();
   }
 
   return (

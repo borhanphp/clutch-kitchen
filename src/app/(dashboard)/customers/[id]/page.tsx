@@ -97,7 +97,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
         <section className="mb-4">
           <CardHeader
             title={t("Loyalty points")}
-            description={t("{n} points, worth {amount}", { n: customer.points, amount: fmt.money(pointsValue(Math.max(customer.points, 0), rules)) })}
+            description={t(customer.points === 1 ? "{n} point, worth {amount}" : "{n} points, worth {amount}", { n: customer.points, amount: fmt.money(pointsValue(Math.max(customer.points, 0), rules)) })}
             action={can(session.user.role, "reports:full") ? <PointsAdjust customerId={customer.id} balance={customer.points} /> : null}
           />
           {ledger.length ? (
@@ -198,7 +198,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
                   <Link href={`/orders/${o.id}`} className="num font-medium hover:underline">
                     #{o.orderNumber}
                   </Link>
-                  <span className="ml-2 text-[12px] text-muted">{t("{n} items", { n: o._count.items })}</span>
+                  <span className="ml-2 text-[12px] text-muted">{t(o._count.items === 1 ? "{n} item" : "{n} items", { n: o._count.items })}</span>
                 </td>
                 <td className={`${td} text-muted`}>{fmt.dateTime(o.createdAt)}</td>
                 <td className={td}>{t(enumLabel(o.orderType))}</td>
