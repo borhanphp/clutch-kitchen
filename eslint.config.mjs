@@ -29,12 +29,13 @@ const eslintConfig = [
     },
   },
   {
-    // Tenant resolution and Caddy's domain check work across organizations by design.
-    // (The platform admin is a separate app, ../admin.)
+    // Tenant resolution, sign-in (one login page for every restaurant) and Caddy's domain check work
+    // across organizations by design. (The platform admin is a separate app, ../admin.)
     files: [
       "src/lib/prisma.ts",
       "src/lib/prisma-root.ts",
       "src/lib/tenant.ts",
+      "src/lib/login-accounts.ts",
       "src/app/api/internal/**",
       "prisma/**",
       "src/**/*.test.ts",

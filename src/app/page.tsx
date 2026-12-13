@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { parseHost } from "@/lib/tenant";
+import { appOrigin, parseHost } from "@/lib/tenant";
 import { storefrontState } from "@/lib/storefront";
 import { Storefront } from "./_storefront/storefront";
 
@@ -18,13 +18,14 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function HomePage({ searchParams }: { searchParams: Promise<{ branch?: string }> }) {
   // A restaurant's own domain shows its online ordering page (Standard and Premium plans, when switched on).
-  const host = parseHost((await headers()).get("host"));
+  const rawHost = (await headers()).get("host");
+  const host = parseHost(rawHost);
   if (host.kind === "slug" || host.kind === "custom") {
     const state = await storefrontState();
     if (state.open) return <Storefront settings={state.settings} branchParam={(await searchParams).branch} />;
+    // No online ordering here: staff who followed an old link sign in on the app.
+    redirect(`${appOrigin(rawHost)}/login`);
   }
-  // The shared portal (app.clutchkitchenbd.com) holds no restaurant: it starts by asking which one.
-  if (host.kind === "portal") redirect("/login");
-  // A restaurant's domain without a storefront, and localhost, open the software; signed-out staff land on /login.
+  // The app (app.clutchkitchenbd.com, localhost): signed-out staff land on /login.
   redirect("/dashboard");
 }

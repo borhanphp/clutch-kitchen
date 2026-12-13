@@ -1,18 +1,15 @@
 import type { NextAuthOptions } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
-import bcrypt from "bcryptjs";
-import { prisma } from "@/lib/prisma";
-import { clearFailures, isLimited, recordFailure } from "@/lib/rate-limit";
 import { getFreshUser } from "@/lib/user-cache";
-import { parseLoginId } from "@/lib/login-id";
-import { requireTenant } from "@/lib/tenant";
+import { matchAccounts, pickAccount } from "@/lib/login-accounts";
+import { runAsTenant } from "@/lib/tenant";
 import type { Role } from "@prisma/client";
 
 declare module "next-auth" {
   interface Session {
     user: {
       id: string;
-      // The organization the account belongs to; a session is only valid on that organization's domains.
+      // The organization the account belongs to. On the app host it decides whose data every request sees.
       orgId: string;
       email: string | null;
       name: string;
@@ -39,9 +36,6 @@ declare module "next-auth/jwt" {
   }
 }
 
-const MAX_ATTEMPTS = 5;
-const LOCK_WINDOW_MS = 15 * 60 * 1000;
-
 export const authOptions: NextAuthOptions = {
   session: { strategy: "jwt", maxAge: 12 * 60 * 60 },
   pages: {
@@ -53,32 +47,23 @@ export const authOptions: NextAuthOptions = {
       credentials: {
         login: { label: "Email, mobile or username", type: "text" },
         password: { label: "Password", type: "password" },
+        // Only when the login works in several restaurants: the one the person picked.
+        orgId: { label: "Restaurant", type: "text" },
       },
       async authorize(credentials) {
         if (!credentials?.login || !credentials.password) return null;
-        const id = parseLoginId(credentials.login);
-        if (!id) return null;
+        // Every restaurant signs in here, so the login is looked up across all of them.
+        const result = await matchAccounts(credentials.login, credentials.password);
+        if (result.status === "locked") throw new Error("Too many attempts. Try again in 15 minutes.");
+        if (result.status === "inactive") throw new Error("This account has been deactivated.");
+        if (result.status === "none") return null;
 
-        // Accounts are looked up only in the organization whose domain this is.
-        const tenant = await requireTenant();
-        const key = `login:${tenant.id}:${id.field}:${id.value}`;
-        if (isLimited(key, MAX_ATTEMPTS)) {
-          throw new Error("Too many attempts. Try again in 15 minutes.");
-        }
-
-        const user = await prisma.user.findFirst({ where: { [id.field]: id.value } });
-        const valid = user ? await bcrypt.compare(credentials.password, user.passwordHash) : false;
-
-        if (!user || !valid) {
-          recordFailure(key, LOCK_WINDOW_MS);
-          return null;
-        }
-        if (!user.active) {
-          throw new Error("This account has been deactivated.");
-        }
-
-        clearFailures(key);
-        return { id: user.id, orgId: tenant.id, email: user.email, name: user.name, role: user.role };
+        const pick = pickAccount(result.accounts, credentials.orgId || null);
+        // The form then asks /api/login/restaurants which ones, and signs in again with the choice.
+        if (pick.kind === "choose") throw new Error("CHOOSE_RESTAURANT");
+        if (pick.kind === "none") return null;
+        const a = pick.account;
+        return { id: a.userId, orgId: a.orgId, email: a.email, name: a.name, role: a.role };
       },
     }),
   ],
@@ -91,9 +76,10 @@ export const authOptions: NextAuthOptions = {
         token.active = true;
         return token;
       }
-      // Re-read role and status so demotions and deactivations apply immediately.
-      if (token.id) {
-        const fresh = await getFreshUser(token.id);
+      // Re-read role and status so demotions and deactivations apply immediately. The lookup runs as the
+      // session's organization, so an account that is not in it reads as gone.
+      if (token.id && token.orgId) {
+        const fresh = await runAsTenant({ orgId: token.orgId }, () => getFreshUser(token.id));
         token.active = Boolean(fresh?.active);
         if (fresh) {
           token.role = fresh.role;

@@ -39,7 +39,7 @@ docker compose -f docker-compose.prod.yml run --rm admin-tools npm run platform:
 docker compose -f docker-compose.prod.yml up -d
 ```
 
-Open `https://admin.clutchkitchenbd.com` (the admin app), sign in, and create the first organization. It is live at `https://<slug>.clutchkitchenbd.com` straight away.
+Open `https://admin.clutchkitchenbd.com` (the admin app), sign in, and create the first organization. Its staff sign in at `https://app.clutchkitchenbd.com` straight away (one sign-in page for every restaurant; the account decides which restaurant). Its online ordering page, if its plan includes one, is at `https://<slug>.clutchkitchenbd.com`.
 
 ## 3. Updating
 

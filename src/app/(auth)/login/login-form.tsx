@@ -2,11 +2,11 @@
 
 import { FormEvent, useState } from "react";
 import { signIn } from "next-auth/react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, ArrowRight, ChefHat, Eye, EyeOff } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChefHat, Eye, EyeOff, Store } from "lucide-react";
 import { Button, Field, Input } from "@/components/ui";
 import { useT } from "@/components/i18n-provider";
+import { api } from "@/lib/client-api";
 
 const DEMO = [
   { role: "Owner", email: "owner@restaurant.com" },
@@ -14,7 +14,9 @@ const DEMO = [
   { role: "Cashier", email: "cashier@restaurant.com" },
 ];
 
-export function LoginForm({ callbackUrl, showDemo }: { callbackUrl: string; showDemo: boolean }) {
+type Restaurant = { id: string; name: string; slug: string };
+
+export function LoginForm({ callbackUrl, showDemo, websiteUrl }: { callbackUrl: string; showDemo: boolean; websiteUrl: string }) {
   const router = useRouter();
   const t = useT();
   const [login, setLogin] = useState("");
@@ -22,12 +24,20 @@ export function LoginForm({ callbackUrl, showDemo }: { callbackUrl: string; show
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  // Set when the login works in more than one restaurant: the person picks which one.
+  const [restaurants, setRestaurants] = useState<Restaurant[] | null>(null);
 
-  async function onSubmit(e: FormEvent) {
-    e.preventDefault();
+  async function signInTo(orgId?: string) {
     setLoading(true);
     setError("");
-    const result = await signIn("credentials", { login, password, redirect: false });
+    const result = await signIn("credentials", { login, password, orgId: orgId ?? "", redirect: false });
+    if (result?.error === "CHOOSE_RESTAURANT") {
+      const res = await api<{ restaurants: Restaurant[] }>("/api/login/restaurants", { body: { login, password } });
+      setLoading(false);
+      if (!res.ok) return setError(t(res.error));
+      setRestaurants(res.data.restaurants);
+      return;
+    }
     if (!result || result.error) {
       setLoading(false);
       setError(
@@ -41,11 +51,61 @@ export function LoginForm({ callbackUrl, showDemo }: { callbackUrl: string; show
     router.refresh();
   }
 
+  function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    void signInTo();
+  }
+
+  if (restaurants) {
+    return (
+      <div className="w-full max-w-[380px]">
+        <button
+          type="button"
+          onClick={() => {
+            setRestaurants(null);
+            setError("");
+          }}
+          className="mb-8 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink"
+        >
+          <ArrowLeft className="size-4" aria-hidden /> {t("Use a different account")}
+        </button>
+        <h1 className="text-[28px] font-semibold tracking-[-0.02em]">{t("Which restaurant?")}</h1>
+        <p className="mt-1 text-sm text-muted">{t("Your account works in more than one restaurant. Choose one.")}</p>
+        <ul className="mt-8 space-y-2">
+          {restaurants.map((r) => (
+            <li key={r.id}>
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => void signInTo(r.id)}
+                className="flex w-full items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3 text-left transition hover:border-ink disabled:opacity-60"
+              >
+                <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-sunken text-ink-2">
+                  <Store className="size-4" aria-hidden />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">{r.name}</span>
+                  <span className="block truncate text-xs text-muted">{r.slug}</span>
+                </span>
+                <ArrowRight className="size-4 text-muted" aria-hidden />
+              </button>
+            </li>
+          ))}
+        </ul>
+        {error ? (
+          <p role="alert" className="mt-4 rounded-lg bg-bad-bg px-3 py-2 text-sm text-bad">
+            {error}
+          </p>
+        ) : null}
+      </div>
+    );
+  }
+
   return (
     <div className="w-full max-w-[380px]">
-      <Link href="/" className="mb-8 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">
+      <a href={websiteUrl} className="mb-8 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">
         <ArrowLeft className="size-4" aria-hidden /> {t("Home page")}
-      </Link>
+      </a>
       <div className="mb-8 flex items-center gap-2.5 lg:hidden">
         <div className="grid size-9 place-items-center rounded-lg bg-ember-500 text-white">
           <ChefHat className="size-5" aria-hidden />

@@ -74,10 +74,16 @@ export type ExpiryRow = {
   supplier: string | null;
 };
 
-/** Open lots in the current branch with an expiry date that still hold stock, soonest first. */
-export async function getExpiryList(settings: AppSettings, { withinDays }: { withinDays?: number } = {}) {
+/**
+ * Open lots with an expiry date that still hold stock, soonest first: in the current branch, or in
+ * `branchId` (the dashboard's all-branches view asks each branch the user may see).
+ */
+export async function getExpiryList(
+  settings: AppSettings,
+  { withinDays, branchId: forBranch }: { withinDays?: number; branchId?: string } = {},
+) {
   const today = todayYmd(settings.timezone);
-  const branchId = await currentBranchId();
+  const branchId = forBranch ?? (await currentBranchId());
   const found = await prisma.inventoryItem.findMany({
     where: { archived: false, batches: { some: { branchId, closedAt: null, expiresOn: { not: null } } } },
     select: {

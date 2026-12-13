@@ -11,8 +11,7 @@ import {
 } from "lucide-react";
 import { requireSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
-import { currentBranchId } from "@/lib/branch";
-import { flattenStock, withStock } from "@/lib/inventory";
+import { branchView } from "@/lib/branch";
 import { getSettings } from "@/lib/settings";
 import { resolveRange } from "@/lib/dates";
 import { getReport } from "@/lib/reports";
@@ -21,11 +20,12 @@ import { makeFormatter, enumLabel } from "@/lib/format";
 import { can } from "@/lib/permissions";
 import { Badge, ButtonLink, Card, CardHeader, PageHeader, Stat } from "@/components/ui";
 import { SalesChart } from "@/components/sales-chart";
+import { BranchFilter } from "@/components/branch-filter";
 import { getT, titled } from "@/lib/i18n-server";
 
 export const generateMetadata = titled("Dashboard");
 
-export default async function DashboardPage() {
+export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ branch?: string }> }) {
   const session = await requireSession();
   const settings = await getSettings();
   const fmt = makeFormatter(settings);
@@ -33,35 +33,61 @@ export default async function DashboardPage() {
   const full = can(session.user.role, "reports:full");
 
   const range = resolveRange("today", null, null, settings.timezone);
-  const branchId = await currentBranchId();
+  // The branch being worked in by default; anyone who may see several branches can pick one or "All branches".
+  const view = await branchView((await searchParams).branch);
+  const branchIds = view.selected === "all" ? view.branches.map((b) => b.id) : [view.selected];
+  const branchName = new Map(view.branches.map((b) => [b.id, b.name]));
+  // With several branches in view, every row says which branch it is from.
+  const showBranch = branchIds.length > 1;
   const [report, stocked, recentOrders, kitchenQueue, expiring] = await Promise.all([
-    // The dashboard follows the branch being worked in; reports compare branches.
-    getReport(range, settings.timezone, { includeProfit: full, where: { branchId } }),
+    getReport(range, settings.timezone, { includeProfit: full, where: view.where }),
     prisma.inventoryItem.findMany({
       where: { archived: false },
-      select: { id: true, name: true, reorderLevel: true, unit: true, ...withStock(branchId) },
+      select: {
+        id: true,
+        name: true,
+        reorderLevel: true,
+        unit: true,
+        stock: { where: { branchId: { in: branchIds } }, select: { branchId: true, quantity: true } },
+      },
       orderBy: { name: "asc" },
     }),
     prisma.order.findMany({
-      where: { branchId },
-      take: 6,
+      where: view.where,
+      take: showBranch ? 8 : 6,
       orderBy: { createdAt: "desc" },
-      include: { createdBy: { select: { name: true } } },
+      include: { createdBy: { select: { name: true } }, branch: { select: { name: true } } },
     }),
     prisma.order.count({
       where: {
-        branchId,
+        ...view.where,
         status: { in: ["COMPLETED", "OPEN"] },
         kitchenStatus: { in: ["NEW", "PREPARING"] },
         OR: [{ source: "POS" }, { acceptedAt: { not: null } }],
       },
     }),
-    getExpiryList(settings, { withinDays: settings.expiryWarnDays }),
+    Promise.all(
+      branchIds.map(async (id) =>
+        (await getExpiryList(settings, { withinDays: settings.expiryWarnDays, branchId: id })).map((r) => ({ ...r, branchId: id })),
+      ),
+    ).then((lists) => lists.flat().sort((a, b) => a.expiresOn.localeCompare(b.expiresOn) || a.itemName.localeCompare(b.itemName))),
   ]);
-  // Items at or below their reorder level in this branch.
-  const inventory = stocked.map(flattenStock).filter((i) => i.quantity.lte(i.reorderLevel));
-
-  const lowStock = inventory.sort((a, b) => Number(a.quantity) / (Number(a.reorderLevel) || 1) - Number(b.quantity) / (Number(b.reorderLevel) || 1));
+  // Items at or below their reorder level, per branch: one branch can run low while another is full.
+  // A branch without a stock row for an item holds none of it.
+  const lowStock = stocked
+    .flatMap((item) =>
+      branchIds.map((id) => ({
+        key: `${item.id}:${id}`,
+        name: item.name,
+        unit: item.unit,
+        branchId: id,
+        reorderLevel: item.reorderLevel,
+        quantity: item.stock.find((r) => r.branchId === id)?.quantity ?? null,
+      })),
+    )
+    .map((r) => ({ ...r, quantity: Number(r.quantity ?? 0), reorderLevel: Number(r.reorderLevel) }))
+    .filter((r) => r.quantity <= r.reorderLevel)
+    .sort((a, b) => a.quantity / (a.reorderLevel || 1) - b.quantity / (b.reorderLevel || 1));
 
   const firstName = session.user.name.split(" ")[0];
   const s = report.sales;
@@ -73,11 +99,14 @@ export default async function DashboardPage() {
         title={t("Good to see you, {name}", { name: firstName })}
         description={t("Here's how today's service is going.")}
         actions={
-          can(session.user.role, "pos") ? (
-            <ButtonLink href="/pos" variant="accent" icon={ShoppingBag}>
-              {t("New sale")}
-            </ButtonLink>
-          ) : null
+          <>
+            {view.canAll ? <BranchFilter branches={view.branches} selected={view.selected} /> : null}
+            {can(session.user.role, "pos") ? (
+              <ButtonLink href="/pos" variant="accent" icon={ShoppingBag}>
+                {t("New sale")}
+              </ButtonLink>
+            ) : null}
+          </>
         }
       />
 
@@ -149,16 +178,19 @@ export default async function DashboardPage() {
           ) : (
             <ul className="divide-y divide-line">
               {lowStock.slice(0, 7).map((item) => {
-                const out = Number(item.quantity) <= 0;
+                const out = item.quantity <= 0;
                 return (
-                  <li key={item.id} className="flex items-center justify-between gap-3 py-2 text-sm">
-                    <span className="flex items-center gap-2 truncate">
-                      <AlertTriangle className={out ? "size-3.5 text-bad" : "size-3.5 text-warn"} aria-hidden />
-                      {item.name}
+                  <li key={item.key} className="flex items-center justify-between gap-3 py-2 text-sm">
+                    <span className="flex min-w-0 items-center gap-2">
+                      <AlertTriangle className={out ? "size-3.5 shrink-0 text-bad" : "size-3.5 shrink-0 text-warn"} aria-hidden />
+                      <span className="truncate">
+                        {item.name}
+                        {showBranch ? <span className="text-muted"> · {branchName.get(item.branchId)}</span> : null}
+                      </span>
                     </span>
                     <span className="flex items-center gap-2">
                       <span className="num text-[13px] text-muted">
-                        {fmt.number(Number(item.quantity), 2)} / {fmt.number(Number(item.reorderLevel), 2)} {item.unit}
+                        {fmt.number(item.quantity, 2)} / {fmt.number(item.reorderLevel, 2)} {item.unit}
                       </span>
                       <Badge tone={out ? "bad" : "warn"}>{out ? t("Out") : t("Low")}</Badge>
                     </span>
@@ -178,7 +210,10 @@ export default async function DashboardPage() {
               <ul className="space-y-1 text-sm">
                 {expiring.slice(0, 4).map((r) => (
                   <li key={r.id} className="flex items-center justify-between gap-3">
-                    <span className="truncate">{r.itemName}</span>
+                    <span className="truncate">
+                      {r.itemName}
+                      {showBranch ? <span className="text-muted"> · {branchName.get(r.branchId)}</span> : null}
+                    </span>
                     <span className="flex items-center gap-2">
                       <span className="num text-[13px] text-muted">
                         {fmt.number(r.left, 2)} {r.unit}
@@ -214,7 +249,8 @@ export default async function DashboardPage() {
                   <div className="flex items-center gap-3">
                     <span className="num w-14 font-medium">#{o.orderNumber}</span>
                     <span className="text-muted">
-                      {fmt.time(o.createdAt)} · {o.createdBy?.name ?? t("Online")} · {t(enumLabel(o.orderType))}
+                      {fmt.time(o.createdAt)}
+                      {showBranch ? ` · ${o.branch.name}` : ""} · {o.createdBy?.name ?? t("Online")} · {t(enumLabel(o.orderType))}
                       {o.tableNumber ? ` · ${t("Table {n}", { n: o.tableNumber })}` : ""}
                     </span>
                   </div>
