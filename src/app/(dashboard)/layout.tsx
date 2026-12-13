@@ -7,8 +7,9 @@ import { currentBranch, getUserBranches, NoBranchError } from "@/lib/branch";
 import { requireTenant } from "@/lib/tenant";
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
-  const [session, settings, tenant, branches] = await Promise.all([
-    requireSession(),
+  // First, so a session whose restaurant is gone (cancelled) goes to sign-in rather than an error page.
+  const session = await requireSession();
+  const [settings, tenant, branches] = await Promise.all([
     getSettings(),
     requireTenant(),
     getUserBranches(),
