@@ -1,11 +1,11 @@
 import { z } from "zod";
-import { CashMovementType, PaymentMethod, type Prisma } from "@prisma/client";
-import { prisma } from "@/lib/prisma";
+import { CashMovementType, PaymentMethod } from "@prisma/client";
+import { lockRow, prisma, type Tx } from "@/lib/prisma";
+import { currentBranchId } from "@/lib/branch";
 import { ApiError } from "@/lib/api";
 import { audit } from "@/lib/audit";
 import { round2 } from "@/lib/pricing";
 
-type Tx = Prisma.TransactionClient;
 const TX_OPTIONS = { timeout: 20_000, maxWait: 10_000 };
 
 const money = z.number().min(0).max(10_000_000);
@@ -30,22 +30,27 @@ export const closeShiftSchema = z.object({
  * The cashier's open shift, locked so a closing count cannot run while this payment is being taken.
  * Returns null when the cashier has none; throws when the restaurant requires one.
  */
-export async function shiftForPayment(tx: Tx, userId: string, required: boolean) {
+export async function shiftForPayment(tx: Tx, userId: string, required: boolean, branchId: string) {
+  // Branch ids are unique across organizations, so the branch filter also keeps this to one tenant.
   const rows = await tx.$queryRaw<{ id: string }[]>`
-    SELECT "id" FROM "Shift" WHERE "openedById" = ${userId} AND "closedAt" IS NULL LIMIT 1 FOR SHARE`;
+    SELECT "id" FROM "Shift"
+    WHERE "openedById" = ${userId} AND "branchId" = ${branchId} AND "closedAt" IS NULL
+    LIMIT 1 FOR SHARE`;
   const id = rows[0]?.id ?? null;
   if (!id && required) throw new ApiError(409, "Open a shift before taking payments");
   return id;
 }
 
 export async function openShift(userId: string, input: z.infer<typeof openShiftSchema>) {
+  const branchId = await currentBranchId();
   return prisma.$transaction(async (tx) => {
     // Serialises shift opening per cashier so a double click cannot open two drawers.
-    await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
+    await lockRow(tx, "User", userId);
+    // One open drawer per cashier at a time, whichever branch it is in.
     const existing = await tx.shift.findFirst({ where: { openedById: userId, closedAt: null }, select: { id: true } });
     if (existing) throw new ApiError(409, "You already have an open shift");
     const shift = await tx.shift.create({
-      data: { openedById: userId, openingCash: round2(input.openingCash), note: input.note || null },
+      data: { branchId, openedById: userId, openingCash: round2(input.openingCash), note: input.note || null },
     });
     await audit(
       {
@@ -62,9 +67,10 @@ export async function openShift(userId: string, input: z.infer<typeof openShiftS
 }
 
 async function lockOpenShift(tx: Tx, shiftId: string) {
-  const rows = await tx.$queryRaw<{ id: string; closedAt: Date | null; openedById: string }[]>`
-    SELECT "id", "closedAt", "openedById" FROM "Shift" WHERE "id" = ${shiftId} FOR UPDATE`;
-  const shift = rows[0];
+  const found = await lockRow(tx, "Shift", shiftId);
+  const shift = found
+    ? await tx.shift.findUnique({ where: { id: shiftId }, select: { id: true, closedAt: true, openedById: true } })
+    : null;
   if (!shift) throw new ApiError(404, "Shift not found");
   if (shift.closedAt) throw new ApiError(409, "This shift is already closed");
   return shift;
@@ -206,9 +212,9 @@ export async function shiftForUser(shiftId: string, userId: string, canManage: b
   if (!shift || (shift.openedById !== userId && !canManage)) throw new ApiError(404, "Shift not found");
 }
 
-/** The signed-in cashier's open shift with running totals, for the POS. */
+/** The signed-in cashier's open shift in the current branch with running totals, for the POS. */
 export async function getMyShift(userId: string) {
-  const shift = await prisma.shift.findFirst({ where: { openedById: userId, closedAt: null } });
+  const shift = await prisma.shift.findFirst({ where: { openedById: userId, branchId: await currentBranchId(), closedAt: null } });
   if (!shift) return null;
   const totals = await shiftTotals(prisma, shift.id, Number(shift.openingCash));
   return { id: shift.id, openedAt: shift.openedAt.toISOString(), ...totals };

@@ -11,6 +11,8 @@ import {
 } from "lucide-react";
 import { requireSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
+import { currentBranchId } from "@/lib/branch";
+import { flattenStock, withStock } from "@/lib/inventory";
 import { getSettings } from "@/lib/settings";
 import { resolveRange } from "@/lib/dates";
 import { getReport } from "@/lib/reports";
@@ -31,24 +33,33 @@ export default async function DashboardPage() {
   const full = can(session.user.role, "reports:full");
 
   const range = resolveRange("today", null, null, settings.timezone);
-  const [report, inventory, recentOrders, kitchenQueue, expiring] = await Promise.all([
-    getReport(range, settings.timezone, { includeProfit: full }),
+  const branchId = await currentBranchId();
+  const [report, stocked, recentOrders, kitchenQueue, expiring] = await Promise.all([
+    // The dashboard follows the branch being worked in; reports compare branches.
+    getReport(range, settings.timezone, { includeProfit: full, where: { branchId } }),
     prisma.inventoryItem.findMany({
-      // Only items at or below their reorder level; the database filters instead of sending every item.
-      where: { archived: false, quantity: { lte: prisma.inventoryItem.fields.reorderLevel } },
-      select: { id: true, name: true, quantity: true, reorderLevel: true, unit: true },
+      where: { archived: false },
+      select: { id: true, name: true, reorderLevel: true, unit: true, ...withStock(branchId) },
       orderBy: { name: "asc" },
     }),
     prisma.order.findMany({
+      where: { branchId },
       take: 6,
       orderBy: { createdAt: "desc" },
       include: { createdBy: { select: { name: true } } },
     }),
     prisma.order.count({
-      where: { status: { in: ["COMPLETED", "OPEN"] }, kitchenStatus: { in: ["NEW", "PREPARING"] } },
+      where: {
+        branchId,
+        status: { in: ["COMPLETED", "OPEN"] },
+        kitchenStatus: { in: ["NEW", "PREPARING"] },
+        OR: [{ source: "POS" }, { acceptedAt: { not: null } }],
+      },
     }),
     getExpiryList(settings, { withinDays: settings.expiryWarnDays }),
   ]);
+  // Items at or below their reorder level in this branch.
+  const inventory = stocked.map(flattenStock).filter((i) => i.quantity.lte(i.reorderLevel));
 
   const lowStock = inventory.sort((a, b) => Number(a.quantity) / (Number(a.reorderLevel) || 1) - Number(b.quantity) / (Number(b.reorderLevel) || 1));
 
@@ -203,7 +214,7 @@ export default async function DashboardPage() {
                   <div className="flex items-center gap-3">
                     <span className="num w-14 font-medium">#{o.orderNumber}</span>
                     <span className="text-muted">
-                      {fmt.time(o.createdAt)} · {o.createdBy.name} · {t(enumLabel(o.orderType))}
+                      {fmt.time(o.createdAt)} · {o.createdBy?.name ?? t("Online")} · {t(enumLabel(o.orderType))}
                       {o.tableNumber ? ` · ${t("Table {n}", { n: o.tableNumber })}` : ""}
                     </span>
                   </div>

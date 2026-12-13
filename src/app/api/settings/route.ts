@@ -1,10 +1,12 @@
 import { z } from "zod";
 import { StockDeductionMode } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { parseBody, route } from "@/lib/api";
+import { ApiError, parseBody, route } from "@/lib/api";
 import { audit } from "@/lib/audit";
 import { isValidTimeZone } from "@/lib/dates";
 import { forgetSettings, getSettings } from "@/lib/settings";
+import { currentOrgId, requireTenant } from "@/lib/tenant";
+import { planAllows } from "@/lib/plans";
 import { isLang } from "@/lib/i18n";
 
 const validCurrency = (c: string) => {
@@ -50,20 +52,31 @@ const schema = z.object({
   expiryWarnDays: z.number().int().min(0).max(60).optional(),
   stockDeductionMode: z.nativeEnum(StockDeductionMode).optional(),
   language: z.string().refine(isLang, "Unsupported language").optional(),
+  storefrontEnabled: z.boolean().optional(),
+  storefrontPickup: z.boolean().optional(),
+  storefrontDelivery: z.boolean().optional(),
+  deliveryFee: z.number().min(0).max(100_000).optional(),
+  minOrder: z.number().min(0).max(1_000_000).optional(),
+  storefrontNotice: optionalText(200),
 });
 
 export const GET = route("settings", async () => getSettings());
 
 export const PATCH = route("settings", async ({ req, session }) => {
   const body = await parseBody(req, schema);
-  await getSettings();
-  const updated = await prisma.setting.update({ where: { id: "default" }, data: body });
-  forgetSettings();
+  // The storefront is part of the Standard and Premium plans.
+  if (body.storefrontEnabled && !planAllows((await requireTenant()).plan, "storefront")) {
+    throw new ApiError(402, "Online ordering is part of the Standard and Premium packages");
+  }
+  await getSettings(); // makes sure this organization's row exists
+  const orgId = await currentOrgId();
+  const updated = await prisma.setting.update({ where: { organizationId: orgId }, data: body });
+  await forgetSettings();
   await audit({
     userId: session.user.id,
     action: "settings.update",
     entity: "Setting",
-    entityId: "default",
+    entityId: updated.id,
     summary: `Updated settings: ${Object.keys(body).join(", ")}`,
   });
   return { ...updated, taxRate: Number(updated.taxRate) };

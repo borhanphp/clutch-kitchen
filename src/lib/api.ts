@@ -5,6 +5,11 @@ import { ZodError, type ZodType } from "zod";
 import { authOptions } from "@/lib/auth";
 import { can, type Capability } from "@/lib/permissions";
 import { RangeInputError } from "@/lib/dates";
+import { getTenant, NoTenantError } from "@/lib/tenant";
+import { NoBranchError } from "@/lib/branch";
+import { isReadOnly } from "@/lib/plans";
+
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 export class ApiError extends Error {
   constructor(
@@ -24,15 +29,26 @@ type Handler<P> = (args: {
 export function route<P extends Record<string, string> = Record<string, never>>(
   capability: Capability | null,
   handler: Handler<P>,
+  // allowSuspended: a POST that changes nothing of the restaurant's data (picking a branch, signing out).
+  options: { allowSuspended?: boolean } = {},
 ) {
   return async (req: NextRequest, ctx: { params: Promise<P> }) => {
     try {
       const session = await getServerSession(authOptions);
-      if (!session?.user?.id || !session.user.active) {
+      const tenant = await getTenant();
+      // A session only counts on its own organization's domains.
+      if (!session?.user?.id || !session.user.active || !tenant || tenant.id !== session.user.orgId) {
         return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
       }
       if (capability && !can(session.user.role, capability)) {
         return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
+      // A suspended account keeps its data readable (reports, exports) but takes no new orders or edits.
+      if (isReadOnly(tenant.status) && !SAFE_METHODS.has(req.method) && !options.allowSuspended) {
+        return NextResponse.json(
+          { error: "This account is suspended. Contact Clutch Kitchen to reactivate it." },
+          { status: 402 },
+        );
       }
       const params = ((await ctx?.params) ?? {}) as P;
       const result = await handler({ req, params, session });
@@ -56,6 +72,12 @@ export async function parseBody<T>(req: NextRequest, schema: ZodType<T>): Promis
 export function errorResponse(error: unknown) {
   if (error instanceof ApiError) {
     return NextResponse.json({ error: error.message }, { status: error.status });
+  }
+  if (error instanceof NoTenantError) {
+    return NextResponse.json({ error: "Restaurant not found" }, { status: 404 });
+  }
+  if (error instanceof NoBranchError) {
+    return NextResponse.json({ error: error.message }, { status: 409 });
   }
   if (error instanceof ZodError) {
     const issue = error.issues[0];

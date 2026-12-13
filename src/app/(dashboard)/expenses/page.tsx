@@ -5,18 +5,20 @@ import { todayYmd } from "@/lib/dates";
 import { expenseWhere } from "@/lib/expenses";
 import { ExpensesClient } from "./expenses-client";
 import { titled } from "@/lib/i18n-server";
+import { branchView } from "@/lib/branch";
 
 export const generateMetadata = titled("Expenses");
 const PAGE_SIZE = 25;
 
-type SP = { category?: string; from?: string; to?: string; q?: string; page?: string };
+type SP = { category?: string; from?: string; to?: string; q?: string; page?: string; branch?: string };
 
 export default async function ExpensesPage({ searchParams }: { searchParams: Promise<SP> }) {
   await requireCapability("expenses");
   const sp = await searchParams;
   const settings = await getSettings();
   const page = Math.max(Number(sp.page) || 1, 1);
-  const where = expenseWhere(sp);
+  const view = await branchView(sp.branch);
+  const where = { ...expenseWhere(sp), ...view.where };
 
   const [expenses, total, sum, byCategory] = await Promise.all([
     prisma.expense.findMany({
@@ -24,7 +26,7 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
       orderBy: [{ date: "desc" }, { createdAt: "desc" }],
       take: PAGE_SIZE,
       skip: (page - 1) * PAGE_SIZE,
-      include: { createdBy: { select: { name: true } } },
+      include: { createdBy: { select: { name: true } }, branch: { select: { name: true } } },
     }),
     prisma.expense.count({ where }),
     prisma.expense.aggregate({ where, _sum: { amount: true } }),
@@ -34,7 +36,8 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
   return (
     <ExpensesClient
       today={todayYmd(settings.timezone)}
-      filters={{ category: sp.category ?? "", from: sp.from ?? "", to: sp.to ?? "", q: sp.q ?? "" }}
+      filters={{ category: sp.category ?? "", from: sp.from ?? "", to: sp.to ?? "", q: sp.q ?? "", branch: view.canAll ? view.selected : "" }}
+      canAll={view.canAll}
       page={page}
       pageCount={Math.ceil(total / PAGE_SIZE)}
       total={total}
@@ -49,6 +52,8 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
         date: e.date.toISOString().slice(0, 10),
         note: e.note,
         createdBy: e.createdBy.name,
+        branchId: e.branchId,
+        branchName: e.branch?.name ?? null,
       }))}
     />
   );

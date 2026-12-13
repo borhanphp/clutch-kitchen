@@ -37,6 +37,15 @@ describe("stock report", () => {
     expect(row.opening + row.purchased - row.manualUsed - row.wasted).toBe(row.closing);
   });
 
+  it("nets transfers in and out between branches", () => {
+    const [row] = buildStockRows(
+      [{ ...meat, quantity: 6 }],
+      new Map(),
+      new Map([["meat", { PURCHASE: 10, TRANSFER_OUT: -5, TRANSFER_IN: 1 }]]),
+    );
+    expect(row).toMatchObject({ opening: 0, purchased: 10, transferred: -4, closing: 6 });
+  });
+
   it("hides archived items with no stock or activity", () => {
     expect(buildStockRows([{ ...meat, quantity: 0, archived: true }], new Map(), new Map())).toEqual([]);
   });

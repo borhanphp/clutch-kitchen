@@ -4,13 +4,17 @@ import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { clearFailures, isLimited, recordFailure } from "@/lib/rate-limit";
 import { getFreshUser } from "@/lib/user-cache";
+import { parseLoginId } from "@/lib/login-id";
+import { requireTenant } from "@/lib/tenant";
 import type { Role } from "@prisma/client";
 
 declare module "next-auth" {
   interface Session {
     user: {
       id: string;
-      email: string;
+      // The organization the account belongs to; a session is only valid on that organization's domains.
+      orgId: string;
+      email: string | null;
       name: string;
       role: Role;
       active: boolean;
@@ -19,7 +23,8 @@ declare module "next-auth" {
 
   interface User {
     id: string;
-    email: string;
+    orgId: string;
+    email: string | null;
     name: string;
     role: Role;
   }
@@ -28,6 +33,7 @@ declare module "next-auth" {
 declare module "next-auth/jwt" {
   interface JWT {
     id: string;
+    orgId: string;
     role: Role;
     active: boolean;
   }
@@ -45,19 +51,22 @@ export const authOptions: NextAuthOptions = {
     CredentialsProvider({
       name: "Credentials",
       credentials: {
-        email: { label: "Email", type: "email" },
+        login: { label: "Email, mobile or username", type: "text" },
         password: { label: "Password", type: "password" },
       },
       async authorize(credentials) {
-        if (!credentials?.email || !credentials.password) return null;
+        if (!credentials?.login || !credentials.password) return null;
+        const id = parseLoginId(credentials.login);
+        if (!id) return null;
 
-        const email = credentials.email.toLowerCase().trim();
-        const key = `login:${email}`;
+        // Accounts are looked up only in the organization whose domain this is.
+        const tenant = await requireTenant();
+        const key = `login:${tenant.id}:${id.field}:${id.value}`;
         if (isLimited(key, MAX_ATTEMPTS)) {
           throw new Error("Too many attempts. Try again in 15 minutes.");
         }
 
-        const user = await prisma.user.findUnique({ where: { email } });
+        const user = await prisma.user.findFirst({ where: { [id.field]: id.value } });
         const valid = user ? await bcrypt.compare(credentials.password, user.passwordHash) : false;
 
         if (!user || !valid) {
@@ -69,7 +78,7 @@ export const authOptions: NextAuthOptions = {
         }
 
         clearFailures(key);
-        return { id: user.id, email: user.email, name: user.name, role: user.role };
+        return { id: user.id, orgId: tenant.id, email: user.email, name: user.name, role: user.role };
       },
     }),
   ],
@@ -77,6 +86,7 @@ export const authOptions: NextAuthOptions = {
     async jwt({ token, user }) {
       if (user) {
         token.id = user.id;
+        token.orgId = user.orgId;
         token.role = user.role;
         token.active = true;
         return token;
@@ -96,6 +106,7 @@ export const authOptions: NextAuthOptions = {
     async session({ session, token }) {
       if (session.user) {
         session.user.id = token.id;
+        session.user.orgId = token.orgId;
         session.user.role = token.role;
         session.user.active = token.active;
         session.user.name = token.name ?? session.user.name;

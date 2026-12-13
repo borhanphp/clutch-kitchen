@@ -21,11 +21,13 @@ import {
   theadRow,
 } from "@/components/ui";
 import { getT, titled } from "@/lib/i18n-server";
+import { branchView, isMultiBranch } from "@/lib/branch";
+import { orderRef, parseOrderRef } from "@/lib/order-ref";
 
 export const generateMetadata = titled("Orders");
 const PAGE_SIZE = 25;
 
-type SP = { q?: string; status?: string; from?: string; to?: string; staff?: string; customer?: string; page?: string };
+type SP = { q?: string; status?: string; from?: string; to?: string; staff?: string; customer?: string; page?: string; branch?: string; source?: string };
 
 export default async function OrdersPage({ searchParams }: { searchParams: Promise<SP> }) {
   await requireCapability("orders:view");
@@ -35,9 +37,18 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
   const t = await getT();
   const page = Math.max(Number(sp.page) || 1, 1);
 
-  const where: Prisma.OrderWhereInput = {};
-  const num = Number(sp.q?.replace("#", ""));
-  if (sp.q && Number.isInteger(num) && num > 0) where.orderNumber = num;
+  const [view, multi] = await Promise.all([branchView(sp.branch), isMultiBranch()]);
+  const where: Prisma.OrderWhereInput = { ...view.where };
+  const ref = parseOrderRef(sp.q);
+  if (ref) {
+    where.orderNumber = ref.orderNumber;
+    // DHN-1091 finds order 1091 of the Dhanmondi branch, whichever branch is being viewed.
+    if (ref.code) {
+      const b = view.branches.find((x) => x.code === ref.code);
+      where.branchId = b?.id ?? "-";
+    }
+  }
+  if (sp.source === "POS" || sp.source === "STOREFRONT") where.source = sp.source;
   if (sp.status === "OPEN" || sp.status === "COMPLETED" || sp.status === "VOIDED") where.status = sp.status;
   if (sp.staff) where.createdById = sp.staff;
   const customer = sp.customer
@@ -66,6 +77,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
         createdBy: { select: { name: true } },
         customer: { select: { name: true, phone: true } },
         payments: { select: { method: true } },
+        branch: { select: { code: true, name: true } },
         _count: { select: { items: true } },
       },
     }),
@@ -95,11 +107,21 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
         </p>
       ) : null}
 
-      <form className="mb-4 grid gap-2 rounded-card border border-line bg-surface p-3 sm:grid-cols-2 lg:grid-cols-[1fr_150px_150px_150px_170px_auto]">
+      <form className="mb-4 grid gap-2 rounded-card border border-line bg-surface p-3 sm:grid-cols-2 lg:grid-cols-[1fr_repeat(5,minmax(0,150px))_auto]">
         <div className="relative">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-faint" aria-hidden />
           <Input name="q" defaultValue={sp.q} placeholder={t("Order number")} className="pl-9" aria-label={t("Order number")} />
         </div>
+        {view.canAll ? (
+          <Select name="branch" defaultValue={view.selected} aria-label={t("Branch")}>
+            <option value="all">{t("All branches")}</option>
+            {view.branches.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
+          </Select>
+        ) : null}
         <Select name="status" defaultValue={sp.status ?? ""} aria-label={t("Status")}>
           <option value="">{t("All statuses")}</option>
           <option value="OPEN">{t("Open tab")}</option>
@@ -144,8 +166,9 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
               <tr key={o.id} className={tbodyRow}>
                 <td className={td}>
                   <Link href={`/orders/${o.id}`} className="num font-medium text-ink hover:text-ember-600">
-                    #{o.orderNumber}
+                    {orderRef(o.orderNumber, multi ? o.branch.code : null)}
                   </Link>
+                  {o.source === "STOREFRONT" ? <Badge tone="info" className="ml-2">{t("Online")}</Badge> : null}
                   <span className="ml-2 text-[12px] text-faint">{t("{n} line(s)", { n: o._count.items })}</span>
                 </td>
                 <td className={`${td} text-muted`}>{fmt.dateTime(o.createdAt)}</td>
@@ -154,7 +177,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                   {o.tableNumber ? <span className="text-muted"> · {t("Table {n}", { n: o.tableNumber })}</span> : null}
                   {o.customer ? <span className="text-muted"> · {o.customer.name ?? o.customer.phone}</span> : null}
                 </td>
-                <td className={td}>{o.createdBy.name}</td>
+                <td className={td}>{o.createdBy?.name ?? t("Online")}</td>
                 <td className={`${td} text-muted`}>
                   {[...new Set(o.payments.map((p) => t(enumLabel(p.method))))].join(" + ") || "—"}
                 </td>

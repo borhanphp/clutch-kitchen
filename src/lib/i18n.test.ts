@@ -5,10 +5,13 @@ import { describe, expect, it } from "vitest";
 import { makeT } from "./i18n";
 import { bn } from "./i18n-bn";
 
+// The platform console (admin host) is for Clutch Kitchen staff and is English only.
+const ENGLISH_ONLY = join("src", "app", "platform");
+
 function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     const p = join(dir, e.name);
-    if (e.isDirectory()) return sources(p);
+    if (e.isDirectory()) return p === ENGLISH_ONLY ? [] : sources(p);
     return /\.tsx?$/.test(e.name) && !/\.test\.ts$|i18n-bn/.test(e.name) ? [p] : [];
   });
 }

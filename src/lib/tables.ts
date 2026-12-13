@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { currentBranchId } from "@/lib/branch";
 
 export const tableSchema = z.object({
   name: z.string().trim().min(1, "Give the table a name").max(20),
@@ -8,10 +9,10 @@ export const tableSchema = z.object({
   sortOrder: z.number().int().min(0).max(10_000).optional(),
 });
 
-/** Active tables with the open tab on each (if any), for the floor plan and the POS. */
+/** The current branch's active tables with the open tab on each (if any), for the floor plan and the POS. */
 export async function getFloor() {
   const tables = await prisma.diningTable.findMany({
-    where: { active: true },
+    where: { branchId: await currentBranchId(), active: true },
     orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
     include: {
       orders: {
@@ -52,10 +53,11 @@ export async function getFloor() {
 
 export type FloorTable = Awaited<ReturnType<typeof getFloor>>[number];
 
-/** Every open tab with its lines, for continuing a tab on the POS. */
+/** Every open tab in the current branch with its lines, for continuing a tab on the POS. */
 export async function getOpenTabs() {
   const orders = await prisma.order.findMany({
-    where: { status: "OPEN" },
+    // Accepted online orders are paid here too (cash on delivery or at pickup).
+    where: { branchId: await currentBranchId(), status: "OPEN", OR: [{ source: "POS" }, { acceptedAt: { not: null } }] },
     orderBy: { createdAt: "asc" },
     select: {
       id: true,
@@ -65,6 +67,9 @@ export async function getOpenTabs() {
       tableNumber: true,
       note: true,
       total: true,
+      deliveryFee: true,
+      source: true,
+      contactName: true,
       createdAt: true,
       customer: { select: { id: true, name: true, phone: true, points: true } },
       items: {
@@ -88,6 +93,7 @@ export async function getOpenTabs() {
   return orders.map((o) => ({
     ...o,
     total: Number(o.total),
+    deliveryFee: Number(o.deliveryFee),
     createdAt: o.createdAt.toISOString(),
     items: o.items.map((i) => ({
       id: i.id,

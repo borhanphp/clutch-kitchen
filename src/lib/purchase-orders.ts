@@ -1,13 +1,14 @@
 import { z } from "zod";
 import type { Prisma } from "@prisma/client";
-import { prisma } from "@/lib/prisma";
+import { lockRow, prisma, type Tx } from "@/lib/prisma";
 import { ApiError } from "@/lib/api";
 import { audit } from "@/lib/audit";
 import { round2 } from "@/lib/pricing";
 import { round4 } from "@/lib/stock-math";
 import { isYmd, ymdToDateColumn } from "@/lib/dates";
+import { currentBranchId } from "@/lib/branch";
+import { flattenStock, withStock } from "@/lib/inventory";
 
-type Tx = Prisma.TransactionClient;
 const TX_OPTIONS = { timeout: 20_000, maxWait: 10_000 };
 
 const lineSchema = z.object({
@@ -65,18 +66,22 @@ const orderTotal = (lines: OrderInput["lines"]) => round2(lines.reduce((s, l) =>
 
 /** Creates one draft order per supplier in one go (the reorder screen splits low stock by supplier). */
 export async function createPurchaseOrders(orders: OrderInput[], userId: string) {
+  const branchId = await currentBranchId();
   return prisma.$transaction(async (tx) => {
     const created = [];
     for (const o of orders) {
       await checkLines(tx, o.lines);
       const supplierName = await checkSupplier(tx, o.supplierId);
+      // Purchase-order numbers run per branch, like order numbers.
+      const counterId = `${branchId}:purchaseOrderNumber`;
       const counter = await tx.counter.upsert({
-        where: { id: "purchaseOrderNumber" },
+        where: { id: counterId },
         update: { value: { increment: 1 } },
-        create: { id: "purchaseOrderNumber", value: 1 },
+        create: { id: counterId, value: 1 },
       });
       const po = await tx.purchaseOrder.create({
         data: {
+          branchId,
           number: counter.value,
           supplierId: o.supplierId,
           note: o.note ?? null,
@@ -102,8 +107,7 @@ export async function createPurchaseOrders(orders: OrderInput[], userId: string)
 }
 
 async function lockOrder(tx: Tx, id: string) {
-  const rows = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "PurchaseOrder" WHERE "id" = ${id} FOR UPDATE`;
-  if (!rows.length) throw new ApiError(404, "Purchase order not found");
+  if (!(await lockRow(tx, "PurchaseOrder", id))) throw new ApiError(404, "Purchase order not found");
   return tx.purchaseOrder.findUniqueOrThrow({ where: { id } });
 }
 
@@ -163,8 +167,9 @@ export async function changeOrderStatus(id: string, action: z.infer<typeof order
 }
 
 /** Called inside the delivery transaction: the order must still be open, and is closed by it. */
-export async function fulfilOrder(tx: Tx, id: string, purchaseId: string) {
+export async function fulfilOrder(tx: Tx, id: string, purchaseId: string, branchId: string) {
   const po = await lockOrder(tx, id);
+  if (po.branchId !== branchId) throw new ApiError(409, `Purchase order #${po.number} is for another branch`);
   if (po.status !== "DRAFT" && po.status !== "SENT") {
     throw new ApiError(409, `Purchase order #${po.number} is already ${po.status === "RECEIVED" ? "received" : "cancelled"}`);
   }
@@ -185,20 +190,22 @@ export type ReorderRow = {
   supplierId: string | null;
 };
 
-/** Stock at or below its reorder level, with how much to order to get back up to the par level. */
+/** Stock at or below its reorder level in the current branch, with how much to order to get back up to the par level. */
 export async function reorderSuggestions(): Promise<ReorderRow[]> {
-  const [items, onOrder] = await Promise.all([
+  const branchId = await currentBranchId();
+  const [rows, onOrder] = await Promise.all([
     prisma.inventoryItem.findMany({
       where: { archived: false, isPrep: false },
       orderBy: { name: "asc" },
-      select: { id: true, name: true, unit: true, quantity: true, reorderLevel: true, parLevel: true, unitCost: true, supplierId: true },
+      select: { id: true, name: true, unit: true, reorderLevel: true, parLevel: true, supplierId: true, ...withStock(branchId) },
     }),
     prisma.purchaseOrderLine.groupBy({
       by: ["inventoryItemId"],
-      where: { purchaseOrder: { status: { in: ["DRAFT", "SENT"] } } },
+      where: { purchaseOrder: { branchId, status: { in: ["DRAFT", "SENT"] } } },
       _sum: { quantity: true },
     }),
   ]);
+  const items = rows.map(flattenStock);
   const ordered = new Map(onOrder.map((o) => [o.inventoryItemId, Number(o._sum.quantity ?? 0)]));
   return items
     .filter((i) => Number(i.quantity) <= Number(i.reorderLevel) && Number(i.reorderLevel) > 0)

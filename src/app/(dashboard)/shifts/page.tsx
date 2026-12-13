@@ -10,25 +10,29 @@ import { Badge, EmptyState, PageHeader, TableWrap, tbodyRow, td, th, theadRow } 
 import { getT, titled } from "@/lib/i18n-server";
 import { round2 } from "@/lib/pricing";
 import { shiftTotals } from "@/lib/shifts";
+import { branchView } from "@/lib/branch";
+import { BranchFilter } from "@/components/branch-filter";
 
 export const generateMetadata = titled("Shifts");
 
 export const dynamic = "force-dynamic";
 
-export default async function ShiftsPage() {
+export default async function ShiftsPage({ searchParams }: { searchParams: Promise<{ branch?: string }> }) {
   const session = await requireCapability("pos");
+  const sp = await searchParams;
   const settings = await getSettings();
   const fmt = makeFormatter(settings);
   const t = await getT();
   // Cashiers see their own drawers; managers see everyone's.
   const all = can(session.user.role, "reports:full");
-  const where: Prisma.ShiftWhereInput = all ? {} : { openedById: session.user.id };
+  const view = await branchView(all ? sp.branch : "all");
+  const where: Prisma.ShiftWhereInput = all ? { ...view.where } : { openedById: session.user.id };
 
   const shifts = await prisma.shift.findMany({
     where,
     take: 100,
     orderBy: [{ closedAt: { sort: "desc", nulls: "first" } }, { openedAt: "desc" }],
-    include: { openedBy: { select: { name: true } }, closedBy: { select: { name: true } } },
+    include: { openedBy: { select: { name: true } }, closedBy: { select: { name: true } }, branch: { select: { name: true } } },
   });
   const ids = shifts.map((s) => s.id);
   const sales = ids.length
@@ -57,6 +61,7 @@ export default async function ShiftsPage() {
             ? t("Every cash drawer session: what it opened with, what it took and whether the count matched.")
             : t("Your cash drawer sessions.")
         }
+        actions={all && view.canAll ? <BranchFilter branches={view.branches} selected={view.selected} /> : null}
       />
 
       {shifts.length === 0 ? (
@@ -71,6 +76,7 @@ export default async function ShiftsPage() {
             <tr className={theadRow}>
               <th className={th}>{t("Opened")}</th>
               {all ? <th className={th}>{t("Cashier")}</th> : null}
+              {view.canAll ? <th className={th}>{t("Branch")}</th> : null}
               <th className={th}>{t("Closed")}</th>
               <th className={`${th} text-right`}>{t("Takings")}</th>
               <th className={`${th} text-right`}>{t("Expected cash")}</th>
@@ -90,6 +96,7 @@ export default async function ShiftsPage() {
                     </Link>
                   </td>
                   {all ? <td className={`${td} text-muted`}>{s.openedBy.name}</td> : null}
+                  {view.canAll ? <td className={`${td} text-muted`}>{s.branch.name}</td> : null}
                   <td className={td}>
                     {s.closedAt ? (
                       <span className="text-muted">

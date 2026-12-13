@@ -1,6 +1,6 @@
 import { z } from "zod";
-import type { Prisma } from "@prisma/client";
 import { ApiError } from "@/lib/api";
+import type { Tx } from "@/lib/prisma";
 
 export const recipeSchema = z
   .array(
@@ -61,7 +61,7 @@ export const menuItemSchema = z.object({
 });
 
 export async function validateRecipes(
-  tx: Prisma.TransactionClient,
+  tx: Tx,
   recipes: z.infer<typeof recipeSchema>,
 ) {
   const ids = recipes.map((r) => r.inventoryItemId);
@@ -73,7 +73,7 @@ export async function validateRecipes(
   if (found !== ids.length) throw new ApiError(400, "A recipe ingredient no longer exists");
 }
 
-export async function validateModifiers(tx: Prisma.TransactionClient, modifiers: ModifierInput[]) {
+export async function validateModifiers(tx: Tx, modifiers: ModifierInput[]) {
   const names = modifiers.map((m) => m.name.toLowerCase());
   if (new Set(names).size !== names.length) throw new ApiError(400, "Each option needs a different name");
   const ids = new Set<string>();
@@ -113,7 +113,7 @@ export function createModifiersData(modifiers: ModifierInput[]) {
  * Brings a menu item's options in line with the submitted list. Existing options keep their id,
  * so sold lines stay linked to them; options left out are deleted (sold lines keep their snapshot).
  */
-export async function syncModifiers(tx: Prisma.TransactionClient, menuItemId: string, modifiers: ModifierInput[]) {
+export async function syncModifiers(tx: Tx, menuItemId: string, modifiers: ModifierInput[]) {
   const existing = await tx.modifier.findMany({ where: { menuItemId }, select: { id: true } });
   const existingIds = new Set(existing.map((m) => m.id));
   const keep = new Set(modifiers.flatMap((m) => (m.id && existingIds.has(m.id) ? [m.id] : [])));
@@ -133,7 +133,7 @@ export async function syncModifiers(tx: Prisma.TransactionClient, menuItemId: st
  * A set meal is built from ordinary dishes: each must exist, be on sale, and not be a set meal itself,
  * and a dish that is already part of another set meal cannot become one.
  */
-export async function validateCombo(tx: Prisma.TransactionClient, comboId: string | null, slots: ComboSlotInput[]) {
+export async function validateCombo(tx: Tx, comboId: string | null, slots: ComboSlotInput[]) {
   if (!slots.length) return;
   const names = slots.map((s) => s.name.toLowerCase());
   if (new Set(names).size !== names.length) throw new ApiError(400, "Each part of the set meal needs a different name");
@@ -165,7 +165,7 @@ export async function validateCombo(tx: Prisma.TransactionClient, comboId: strin
 }
 
 /** Brings a set meal's parts in line with the submitted list. Parts keep their id so open tickets still match. */
-export async function syncCombo(tx: Prisma.TransactionClient, comboId: string, slots: ComboSlotInput[]) {
+export async function syncCombo(tx: Tx, comboId: string, slots: ComboSlotInput[]) {
   const existing = await tx.comboSlot.findMany({ where: { comboId }, select: { id: true } });
   const existingIds = new Set(existing.map((s) => s.id));
   const keep = new Set(slots.flatMap((s) => (s.id && existingIds.has(s.id) ? [s.id] : [])));
@@ -184,7 +184,7 @@ export async function syncCombo(tx: Prisma.TransactionClient, comboId: string, s
 }
 
 /** Set meals a dish is part of, by name (to explain why it cannot be removed). */
-export async function combosUsing(tx: Prisma.TransactionClient, menuItemId: string) {
+export async function combosUsing(tx: Tx, menuItemId: string) {
   const rows = await tx.comboOption.findMany({
     where: { menuItemId },
     select: { slot: { select: { combo: { select: { name: true, archived: true } } } } },

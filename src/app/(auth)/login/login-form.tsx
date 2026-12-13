@@ -17,7 +17,7 @@ const DEMO = [
 export function LoginForm({ callbackUrl, showDemo }: { callbackUrl: string; showDemo: boolean }) {
   const router = useRouter();
   const t = useT();
-  const [email, setEmail] = useState("");
+  const [login, setLogin] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
@@ -27,12 +27,12 @@ export function LoginForm({ callbackUrl, showDemo }: { callbackUrl: string; show
     e.preventDefault();
     setLoading(true);
     setError("");
-    const result = await signIn("credentials", { email, password, redirect: false });
+    const result = await signIn("credentials", { login, password, redirect: false });
     if (!result || result.error) {
       setLoading(false);
       setError(
         !result?.error || result.error === "CredentialsSignin"
-          ? t("That email and password don't match.")
+          ? t("Those sign-in details don't match.")
           : t(result.error),
       );
       return;
@@ -56,14 +56,16 @@ export function LoginForm({ callbackUrl, showDemo }: { callbackUrl: string; show
       <p className="mt-1 text-sm text-muted">{t("Use the account your manager set up for you.")}</p>
 
       <form onSubmit={onSubmit} className="mt-8 space-y-4">
-        <Field label={t("Email")} htmlFor="email">
+        <Field label={t("Mobile, email or username")} htmlFor="login">
           <Input
-            id="email"
-            type="email"
+            id="login"
+            type="text"
             required
-            autoComplete="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            autoComplete="username"
+            autoCapitalize="none"
+            spellCheck={false}
+            value={login}
+            onChange={(e) => setLogin(e.target.value)}
             className="h-11"
           />
         </Field>
@@ -112,7 +114,7 @@ export function LoginForm({ callbackUrl, showDemo }: { callbackUrl: string; show
                 key={d.email}
                 type="button"
                 onClick={() => {
-                  setEmail(d.email);
+                  setLogin(d.email);
                   setPassword("password123");
                 }}
                 className="rounded-md border border-line bg-surface px-2.5 py-1 text-[12.5px] hover:border-ink"

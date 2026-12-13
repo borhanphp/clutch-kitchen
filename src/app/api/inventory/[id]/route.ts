@@ -3,6 +3,8 @@ import { prisma } from "@/lib/prisma";
 import { ApiError, parseBody, route } from "@/lib/api";
 import { audit } from "@/lib/audit";
 import { prepSchema, validatePrep } from "@/lib/prep";
+import { currentBranchId } from "@/lib/branch";
+import { ensureStockRow } from "@/lib/inventory";
 
 const updateSchema = z.object({
   name: z.string().trim().min(1).max(80).optional(),
@@ -19,10 +21,16 @@ const updateSchema = z.object({
 });
 
 export const PATCH = route<{ id: string }>("inventory:edit", async ({ req, params, session }) => {
-  const { prep, ...body } = await parseBody(req, updateSchema);
+  const { prep, unitCost, ...body } = await parseBody(req, updateSchema);
+  // Average cost is per branch; editing it changes the current branch's figure only.
+  const branchId = await currentBranchId();
 
   return prisma.$transaction(async (tx) => {
     const before = await tx.inventoryItem.findUniqueOrThrow({ where: { id: params.id } });
+    await ensureStockRow(tx, branchId, params.id);
+    const stockKey = { branchId_inventoryItemId: { branchId, inventoryItemId: params.id } };
+    const costBefore = (await tx.branchStock.findUniqueOrThrow({ where: stockKey })).unitCost;
+    const costAfter = unitCost === undefined ? costBefore : (await tx.branchStock.update({ where: stockKey, data: { unitCost } })).unitCost;
     if (prep) await validatePrep(tx, params.id, prep);
     if (prep !== undefined) await tx.prepIngredient.deleteMany({ where: { prepItemId: params.id } });
 
@@ -41,8 +49,8 @@ export const PATCH = route<{ id: string }>("inventory:edit", async ({ req, param
     });
 
     const changes: string[] = [];
-    if (body.unitCost !== undefined && !before.unitCost.equals(item.unitCost)) {
-      changes.push(`unit cost ${before.unitCost.toFixed(2)} → ${item.unitCost.toFixed(2)}`);
+    if (!costBefore.equals(costAfter)) {
+      changes.push(`unit cost ${costBefore.toFixed(2)} → ${costAfter.toFixed(2)}`);
     }
     if (body.trimLossPercent !== undefined && !before.trimLossPercent.equals(item.trimLossPercent)) {
       changes.push(`trim loss ${before.trimLossPercent.toFixed(0)}% → ${item.trimLossPercent.toFixed(0)}%`);
@@ -59,7 +67,7 @@ export const PATCH = route<{ id: string }>("inventory:edit", async ({ req, param
       },
       tx,
     );
-    return item;
+    return { ...item, unitCost: costAfter };
   });
 });
 

@@ -1,10 +1,11 @@
 import { z } from "zod";
 import type { Prisma } from "@prisma/client";
-import { prisma } from "@/lib/prisma";
+import { lockRow, prisma } from "@/lib/prisma";
 import { ApiError } from "@/lib/api";
 import { audit } from "@/lib/audit";
 import { round2 } from "@/lib/pricing";
 import { round4 } from "@/lib/stock-math";
+import { changeStock } from "@/lib/inventory";
 import type { AppSettings } from "@/lib/settings";
 import { shiftForPayment } from "@/lib/shifts";
 import { refundLoyalty } from "@/lib/loyalty";
@@ -40,7 +41,7 @@ export const refundOrderNumbers = (o: { subtotal: Prisma.Decimal; discount: Pris
 export async function refundOrder(orderId: string, input: RefundInput, userId: string, settings: AppSettings) {
   return prisma.$transaction(async (tx) => {
     // Lock order: order → shift → customer → stock, as in a sale.
-    await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${orderId} FOR UPDATE`;
+    await lockRow(tx, "Order", orderId);
     const order = await tx.order.findUnique({
       where: { id: orderId },
       include: { items: { where: { voidedAt: null } } },
@@ -68,7 +69,7 @@ export async function refundOrder(orderId: string, input: RefundInput, userId: s
       return { item, quantity: l.quantity };
     });
 
-    const shiftId = input.method === "CASH" ? await shiftForPayment(tx, userId, settings.requireShift) : null;
+    const shiftId = input.method === "CASH" ? await shiftForPayment(tx, userId, settings.requireShift, order.branchId) : null;
     const refundedTotal = round2(nums.refunded + amount);
     const pointsBack = await refundLoyalty(tx, {
       orderId,
@@ -103,10 +104,11 @@ export async function refundOrder(orderId: string, input: RefundInput, userId: s
       }
       for (const inventoryItemId of [...back.keys()].sort()) {
         const total = round4(back.get(inventoryItemId)!.reduce((s, r) => s + r.qty, 0));
-        await tx.inventoryItem.update({ where: { id: inventoryItemId }, data: { quantity: { increment: total } } });
+        await changeStock(tx, order.branchId, inventoryItemId, total);
       }
       const rows = [...back].flatMap(([inventoryItemId, parts]) =>
         parts.map((r) => ({
+          branchId: order.branchId,
           inventoryItemId,
           type: "VOID_RETURN" as const,
           quantity: r.qty,
@@ -125,6 +127,7 @@ export async function refundOrder(orderId: string, input: RefundInput, userId: s
 
     const refund = await tx.refund.create({
       data: {
+        branchId: order.branchId,
         orderId,
         amount,
         netAmount: split.net,

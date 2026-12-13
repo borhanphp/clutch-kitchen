@@ -7,6 +7,8 @@ export const expenseSchema = z.object({
   amount: z.number().positive().max(10_000_000),
   date: z.string().refine((v) => isYmd(v), "Use a valid date (YYYY-MM-DD)"),
   note: z.string().trim().max(300).optional(),
+  // Left out: the branch being worked in. null: the whole restaurant (owners only), e.g. head-office rent.
+  branchId: z.string().min(1).nullable().optional(),
 });
 
 export type ExpenseFilters = {

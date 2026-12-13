@@ -5,8 +5,13 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
 import {
+  ArrowLeftRight,
   BarChart3,
   Boxes,
+  Building2,
+  CreditCard,
+  Globe,
+  Store,
   ChefHat,
   ChevronsUpDown,
   ClipboardList,
@@ -38,8 +43,11 @@ import { useT } from "@/components/i18n-provider";
 import { useTheme } from "@/components/theme";
 import { cn, enumLabel } from "@/lib/format";
 import type { Capability } from "@/lib/permissions";
+import type { Feature } from "@/lib/plans";
+import { api } from "@/lib/client-api";
+import { useToast } from "@/components/toast";
 
-type NavItem = { href: string; label: string; icon: LucideIcon; capability?: Capability };
+type NavItem = { href: string; label: string; icon: LucideIcon; capability?: Capability; feature?: Feature };
 
 const groups: { label: string; items: NavItem[] }[] = [
   {
@@ -49,6 +57,7 @@ const groups: { label: string; items: NavItem[] }[] = [
       { href: "/pos", label: "Point of sale", icon: ShoppingBag, capability: "pos" },
       { href: "/tables", label: "Tables", icon: LayoutGrid, capability: "pos" },
       { href: "/orders", label: "Orders", icon: ReceiptText, capability: "orders:view" },
+      { href: "/online-orders", label: "Online orders", icon: Store, capability: "pos", feature: "storefront" },
       { href: "/customers", label: "Customers", icon: Contact, capability: "orders:view" },
       { href: "/kitchen", label: "Kitchen display", icon: ChefHat, capability: "kitchen" },
     ],
@@ -61,6 +70,7 @@ const groups: { label: string; items: NavItem[] }[] = [
       { href: "/manual-usage", label: "Manual usage", icon: CookingPot, capability: "inventory:usage" },
       { href: "/purchases/orders", label: "Purchase orders", icon: FileText, capability: "inventory:view" },
       { href: "/purchases", label: "Deliveries", icon: ClipboardList, capability: "inventory:view" },
+      { href: "/inventory/transfers", label: "Stock transfers", icon: ArrowLeftRight, capability: "inventory:view" },
       { href: "/suppliers", label: "Suppliers", icon: Truck, capability: "suppliers" },
     ],
   },
@@ -76,6 +86,9 @@ const groups: { label: string; items: NavItem[] }[] = [
     label: "Admin",
     items: [
       { href: "/staff", label: "Staff", icon: Users, capability: "staff" },
+      { href: "/branches", label: "Branches", icon: Building2, capability: "branches" },
+      { href: "/domains", label: "Domains", icon: Globe, capability: "domains" },
+      { href: "/billing", label: "Billing", icon: CreditCard, capability: "billing" },
       { href: "/audit", label: "Audit log", icon: History, capability: "audit" },
       { href: "/settings", label: "Settings", icon: Settings, capability: "settings" },
     ],
@@ -84,7 +97,7 @@ const groups: { label: string; items: NavItem[] }[] = [
 
 function NavContent({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
-  const { settings, can } = useApp();
+  const { settings, can, has } = useApp();
   const t = useT();
   // The most specific matching link is the active one (Purchase orders, not Deliveries, on /purchases/orders).
   const activeHref = groups
@@ -106,9 +119,13 @@ function NavContent({ onNavigate }: { onNavigate?: () => void }) {
         </div>
       </div>
 
+      <BranchSwitcher />
+
       <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-2">
         {groups.map((group) => {
-          const visible = group.items.filter((i) => !i.capability || can(i.capability));
+          const visible = group.items.filter(
+            (i) => (!i.capability || can(i.capability)) && (!i.feature || has(i.feature)),
+          );
           if (!visible.length) return null;
           return (
             <div key={group.label}>
@@ -153,6 +170,48 @@ function NavContent({ onNavigate }: { onNavigate?: () => void }) {
       <div className="border-t border-line p-3">
         <ProfileMenu onNavigate={onNavigate} />
       </div>
+    </div>
+  );
+}
+
+/** Picks the branch this browser works in. Hidden for users with a single branch. */
+function BranchSwitcher() {
+  const { branches, branch } = useApp();
+  const t = useT();
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  if (branches.length < 2 || !branch) return null;
+
+  async function pick(id: string) {
+    setBusy(true);
+    const res = await api("/api/branch", { body: { branchId: id } });
+    if (!res.ok) {
+      setBusy(false);
+      return toast.error(res.error);
+    }
+    // A full reload: open tickets, tabs and stock on screen all belong to the old branch.
+    window.location.reload();
+  }
+
+  return (
+    <div className="px-3 pb-2">
+      <label className="relative block">
+        <span className="sr-only">{t("Branch")}</span>
+        <Building2 className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-faint" aria-hidden />
+        <select
+          value={branch.id}
+          disabled={busy}
+          onChange={(e) => pick(e.target.value)}
+          className="w-full appearance-none rounded-lg border border-line bg-surface py-[7px] pl-8 pr-8 text-[13px] font-medium shadow-card focus:outline-none focus:ring-2 focus:ring-ember-500/40"
+        >
+          {branches.map((b) => (
+            <option key={b.id} value={b.id}>
+              {b.name}
+            </option>
+          ))}
+        </select>
+        <ChevronsUpDown className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 text-faint" aria-hidden />
+      </label>
     </div>
   );
 }

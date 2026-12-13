@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import {
   Archive,
   ArchiveRestore,
+  Building2,
   Clock,
   Eye,
   EyeOff,
@@ -49,6 +50,8 @@ export type Item = {
   comboSlots: ComboSlot[];
   // Set meals this dish is part of.
   partOf: string[];
+  // Branches where it is switched off or priced differently (no entry: sold at the menu price).
+  branches: { branchId: string; available: boolean; price: number | null }[];
 };
 export type ComboSlot = { id: string; name: string; quantity: number; options: { menuItemId: string; extraPrice: number }[] };
 /** A dish that can go into a set meal. */
@@ -67,8 +70,9 @@ export function MenuClient({
 }) {
   const router = useRouter();
   const toast = useToast();
-  const { fmt } = useApp();
+  const { fmt, branches, branch } = useApp();
   const t = useT();
+  const [branchItem, setBranchItem] = useState<Item | null>(null);
   const [showArchived, setShowArchived] = useState(false);
   const [editingItem, setEditingItem] = useState<Item | "new" | null>(null);
   const [editingCat, setEditingCat] = useState<Category | "new" | null>(null);
@@ -220,6 +224,17 @@ export function MenuClient({
                                 <Badge tone="accent">{t("{n} options", { n: item.modifiers.length })}</Badge>
                               ) : null}
                               {item.comboSlots.length ? <Badge tone="good">{t("Set meal")}</Badge> : null}
+                              {(() => {
+                                const here = branch ? item.branches.find((b) => b.branchId === branch.id) : undefined;
+                                if (!here || branches.length < 2) return null;
+                                return here.available ? (
+                                  here.price != null ? (
+                                    <Badge tone="info">{t("{amount} in {branch}", { amount: fmt.money(here.price), branch: branch!.name })}</Badge>
+                                  ) : null
+                                ) : (
+                                  <Badge tone="warn">{t("Not sold in {branch}", { branch: branch!.name })}</Badge>
+                                );
+                              })()}
                             </div>
                             {item.comboSlots.length ? <p className="truncate text-[13px] text-ink-2">{contents(item)}</p> : null}
                             {item.description ? <p className="truncate text-[13px] text-muted">{item.description}</p> : null}
@@ -249,6 +264,9 @@ export function MenuClient({
                                       {item.active ? t("Disable") : t("Enable")}
                                     </Button>
                                     <Button size="sm" variant="ghost" icon={Pencil} onClick={() => setEditingItem(item)} aria-label={t("Edit {name}", { name: item.name })} />
+                                    {branches.length > 1 ? (
+                                      <Button size="sm" variant="ghost" icon={Building2} onClick={() => setBranchItem(item)} aria-label={t("{name} by branch", { name: item.name })} />
+                                    ) : null}
                                     <Button
                                       size="sm"
                                       variant="ghost"
@@ -283,6 +301,16 @@ export function MenuClient({
         </div>
       )}
 
+      {branchItem ? (
+        <BranchMenuModal
+          item={branchItem}
+          onClose={() => setBranchItem(null)}
+          onSaved={() => {
+            setBranchItem(null);
+            router.refresh();
+          }}
+        />
+      ) : null}
       {editingItem ? (
         <ItemEditor
           item={editingItem === "new" ? null : editingItem}
@@ -353,6 +381,73 @@ function CategoryEditor({ category, onClose, onSaved }: { category: Category | n
             {t("Cancel")}
           </Button>
           <Button type="submit" disabled={busy || !name.trim()}>
+            {busy ? t("Saving…") : t("Save")}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+/** Where one dish is sold and at what price, branch by branch. */
+function BranchMenuModal({ item, onClose, onSaved }: { item: Item; onClose: () => void; onSaved: () => void }) {
+  const { branches, fmt } = useApp();
+  const t = useT();
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const [rows, setRows] = useState(() =>
+    branches.map((b) => {
+      const o = item.branches.find((x) => x.branchId === b.id);
+      return { branchId: b.id, name: b.name, available: o?.available ?? true, price: o?.price != null ? String(o.price) : "" };
+    }),
+  );
+  const set = (i: number, patch: Partial<(typeof rows)[number]>) => setRows((r) => r.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    const res = await api(`/api/menu/items/${item.id}/branches`, {
+      method: "PUT",
+      body: { branches: rows.map((r) => ({ branchId: r.branchId, available: r.available, price: r.price.trim() === "" ? null : Number(r.price) })) },
+    });
+    setBusy(false);
+    if (!res.ok) return toast.error(res.error);
+    toast.success(t("{name} updated", { name: item.name }));
+    onSaved();
+  }
+
+  return (
+    <Modal open onClose={onClose} title={t("{name} by branch", { name: item.name })}>
+      <form onSubmit={save} className="space-y-3">
+        <p className="text-[13px] text-muted">
+          {t("Menu price {amount}. Leave the price empty to use it.", { amount: fmt.money(item.price) })}
+        </p>
+        <ul className="divide-y divide-line rounded-xl border border-line">
+          {rows.map((r, i) => (
+            <li key={r.branchId} className="flex items-center gap-3 px-3 py-2">
+              <label className="flex flex-1 items-center gap-2 text-[13.5px]">
+                <input type="checkbox" checked={r.available} onChange={(e) => set(i, { available: e.target.checked })} />
+                {r.name}
+              </label>
+              <Input
+                type="number"
+                step="0.01"
+                min="0"
+                className="w-32"
+                placeholder={String(item.price)}
+                value={r.price}
+                disabled={!r.available}
+                onChange={(e) => set(i, { price: e.target.value })}
+                aria-label={t("Price in {branch}", { branch: r.name })}
+              />
+            </li>
+          ))}
+        </ul>
+        <div className="flex justify-end gap-2 pt-1">
+          <Button type="button" variant="secondary" onClick={onClose}>
+            {t("Cancel")}
+          </Button>
+          <Button type="submit" disabled={busy}>
             {busy ? t("Saving…") : t("Save")}
           </Button>
         </div>

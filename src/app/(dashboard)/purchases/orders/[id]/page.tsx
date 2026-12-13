@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { requireCapability } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
+import { currentBranchId } from "@/lib/branch";
+import { flattenStock, withStock } from "@/lib/inventory";
 import { can } from "@/lib/permissions";
 import { getSettings } from "@/lib/settings";
 import { cn, makeFormatter } from "@/lib/format";
@@ -65,11 +67,13 @@ export default async function PurchaseOrderPage({ params }: { params: Promise<{ 
   const [stock, suppliers] =
     canEdit && open
       ? await Promise.all([
-          prisma.inventoryItem.findMany({
-            where: { archived: false, isPrep: false },
-            orderBy: { name: "asc" },
-            select: { id: true, name: true, unit: true, unitCost: true, quantity: true, supplierId: true },
-          }),
+          prisma.inventoryItem
+            .findMany({
+              where: { archived: false, isPrep: false },
+              orderBy: { name: "asc" },
+              select: { id: true, name: true, unit: true, supplierId: true, ...withStock(await currentBranchId()) },
+            })
+            .then((rows) => rows.map(flattenStock)),
           prisma.supplier.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
         ])
       : [[], []];

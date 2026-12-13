@@ -31,8 +31,17 @@ import { useT } from "@/components/i18n-provider";
 
 const CATEGORIES = ["RENT", "UTILITIES", "WAGES", "SUPPLIES", "MISC"] as const;
 
-type Expense = { id: string; category: string; amount: number; date: string; note: string | null; createdBy: string };
-type Filters = { category: string; from: string; to: string; q: string };
+type Expense = {
+  id: string;
+  category: string;
+  amount: number;
+  date: string;
+  note: string | null;
+  createdBy: string;
+  branchId: string | null;
+  branchName: string | null;
+};
+type Filters = { category: string; from: string; to: string; q: string; branch: string };
 
 export function ExpensesClient({
   expenses,
@@ -43,7 +52,9 @@ export function ExpensesClient({
   sum,
   byCategory,
   today,
+  canAll,
 }: {
+  canAll: boolean;
   expenses: Expense[];
   filters: Filters;
   page: number;
@@ -55,11 +66,11 @@ export function ExpensesClient({
 }) {
   const router = useRouter();
   const toast = useToast();
-  const { fmt } = useApp();
+  const { fmt, branches } = useApp();
   const t = useT();
   const [editing, setEditing] = useState<Expense | "new" | null>(null);
   const [deleting, setDeleting] = useState<Expense | null>(null);
-  const filtered = Object.values(filters).some(Boolean);
+  const filtered = [filters.category, filters.from, filters.to, filters.q].some(Boolean);
 
   const href = (p: number) => {
     const params = new URLSearchParams(Object.entries({ ...filters, page: String(p) }).filter(([, v]) => v));
@@ -80,7 +91,17 @@ export function ExpensesClient({
 
       <div className="grid gap-4 xl:grid-cols-[1fr_320px]">
         <div className="min-w-0">
-          <form className="mb-4 grid gap-2 rounded-card border border-line bg-surface p-3 sm:grid-cols-2 lg:grid-cols-[160px_150px_150px_1fr_auto]">
+          <form className="mb-4 grid gap-2 rounded-card border border-line bg-surface p-3 sm:grid-cols-2 lg:grid-cols-[repeat(4,minmax(0,160px))_1fr_auto]">
+            {canAll ? (
+              <Select name="branch" defaultValue={filters.branch} aria-label={t("Branch")}>
+                <option value="all">{t("All branches")}</option>
+                {branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </Select>
+            ) : null}
             <Select name="category" defaultValue={filters.category} aria-label={t("Category")}>
               <option value="">{t("All categories")}</option>
               {CATEGORIES.map((c) => (
@@ -123,7 +144,10 @@ export function ExpensesClient({
                     <td className={td}>
                       <Badge>{t(enumLabel(e.category))}</Badge>
                     </td>
-                    <td className={`${td} max-w-xs truncate text-muted`}>{e.note || "—"}</td>
+                    <td className={`${td} max-w-xs truncate text-muted`}>
+                      {canAll ? <span className="mr-1.5 text-ink-2">{e.branchName ?? t("Whole restaurant")} ·</span> : null}
+                      {e.note || "—"}
+                    </td>
                     <td className={`${td} text-muted`}>{e.createdBy}</td>
                     <td className={`${td} num text-right font-medium`}>{fmt.money(e.amount)}</td>
                     <td className={`${td} text-right`}>
@@ -181,18 +205,28 @@ export function ExpensesClient({
 function ExpenseModal({ expense, today, onClose, onSaved }: { expense: Expense | null; today: string; onClose: () => void; onSaved: () => void }) {
   const toast = useToast();
   const t = useT();
+  const { branches, branch, user } = useApp();
   const [form, setForm] = useState({
+    branchId: expense ? (expense.branchId ?? "") : (branch?.id ?? ""),
     category: expense?.category ?? "SUPPLIES",
     amount: expense ? String(expense.amount) : "",
     date: expense?.date ?? today,
     note: expense?.note ?? "",
   });
   const [busy, setBusy] = useState(false);
+  const owner = user.role === "OWNER";
+  const pickBranch = branches.length > 1 || owner;
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
-    const body = { category: form.category, amount: Number(form.amount), date: form.date, note: form.note || undefined };
+    const body = {
+      category: form.category,
+      amount: Number(form.amount),
+      date: form.date,
+      note: form.note || undefined,
+      ...(pickBranch ? { branchId: form.branchId || null } : {}),
+    };
     const res = expense ? await api(`/api/expenses/${expense.id}`, { method: "PATCH", body }) : await api("/api/expenses", { body });
     setBusy(false);
     if (!res.ok) return toast.error(res.error);
@@ -203,6 +237,18 @@ function ExpenseModal({ expense, today, onClose, onSaved }: { expense: Expense |
   return (
     <Modal open onClose={onClose} title={expense ? t("Edit expense") : t("New expense")}>
       <form onSubmit={save} className="grid gap-3 sm:grid-cols-2">
+        {pickBranch ? (
+          <Field label={t("Branch")} className="sm:col-span-2">
+            <Select value={form.branchId} onChange={(e) => setForm({ ...form, branchId: e.target.value })}>
+              {owner ? <option value="">{t("Whole restaurant")}</option> : null}
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        ) : null}
         <Field label={t("Category")}>
           <Select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>
             {CATEGORIES.map((c) => (

@@ -12,6 +12,8 @@ import { RefundButton } from "./refund-button";
 import { refundOrderNumbers } from "@/lib/refunds";
 import { refundable } from "@/lib/refund-math";
 import { getT, titled } from "@/lib/i18n-server";
+import { isMultiBranch } from "@/lib/branch";
+import { orderRef } from "@/lib/order-ref";
 
 export const generateMetadata = titled("Order");
 
@@ -34,9 +36,12 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
         include: { createdBy: { select: { name: true } }, lines: { include: { orderItem: { select: { name: true } } } } },
       },
       _count: { select: { movements: { where: { type: "SALE" } } } },
+      branch: { select: { name: true, code: true } },
     },
   });
   if (!order) notFound();
+  const multi = await isMultiBranch();
+  const ref = orderRef(order.orderNumber, multi ? order.branch.code : null);
   const refunded = Number(order.refunded);
   const leftToRefund = order.status === "COMPLETED" ? refundable(refundOrderNumbers(order)) : 0;
   const cashPaid = order.payments.some((p) => p.method === "CASH");
@@ -51,10 +56,10 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
         {t("Orders")}
       </ButtonLink>
       <PageHeader
-        title={t("Order #{n}", { n: order.orderNumber })}
+        title={t("Order {ref}", { ref })}
         description={
           <>
-            {`${fmt.dateTime(order.createdAt)} · ${order.createdBy.name} · ${t(enumLabel(order.orderType))}${order.tableNumber ? ` · ${t("Table {n}", { n: order.tableNumber })}` : ""}`}
+            {`${multi ? `${order.branch.name} · ` : ""}${fmt.dateTime(order.createdAt)} · ${order.createdBy?.name ?? t("Online")} · ${t(enumLabel(order.orderType))}${order.tableNumber ? ` · ${t("Table {n}", { n: order.tableNumber })}` : ""}`}
             {order.customer ? (
               <>
                 {" · "}

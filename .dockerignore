@@ -1,0 +1,18 @@
+# Keep the image build clean: Linux dependencies come from `npm ci` inside the image,
+# and no local secrets or build output get baked in.
+node_modules
+.next
+out
+build
+coverage
+.git
+.vscode
+.claude
+*.log
+
+# Secrets: the containers get their settings from deploy/.env at run time.
+.env
+.env.*
+!.env.example
+deploy/.env
+deploy/backups

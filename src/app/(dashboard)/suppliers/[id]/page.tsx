@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { requireCapability } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
+import { currentBranchId } from "@/lib/branch";
 import { getSettings } from "@/lib/settings";
 import { cn, makeFormatter } from "@/lib/format";
 import { Badge, ButtonLink, Card, CardHeader, PageHeader, Stat, TableWrap, tbodyRow, td, th, theadRow } from "@/components/ui";
@@ -57,7 +58,10 @@ export default async function SupplierAccountPage({ params }: { params: Promise<
       include: { createdBy: { select: { name: true } } },
     }),
     supplierDues([id]),
-    prisma.shift.findFirst({ where: { openedById: session.user.id, closedAt: null }, select: { id: true } }),
+    prisma.shift.findFirst({
+      where: { openedById: session.user.id, branchId: await currentBranchId(), closedAt: null },
+      select: { id: true },
+    }),
   ]);
   const account = dues.get(id) ?? { owed: 0, overdue: 0, credit: 0, bills: [] };
 

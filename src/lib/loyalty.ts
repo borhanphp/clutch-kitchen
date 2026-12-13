@@ -1,13 +1,12 @@
 import { z } from "zod";
 import type { Prisma } from "@prisma/client";
-import { prisma } from "@/lib/prisma";
+import { lockRow, prisma, type Tx } from "@/lib/prisma";
 import { ApiError } from "@/lib/api";
 import { audit } from "@/lib/audit";
 import type { AppSettings } from "@/lib/settings";
 import { pointsEarned, pointsValue, type LoyaltyRules } from "@/lib/loyalty-math";
 import { pointsToTakeBack } from "@/lib/refund-math";
 
-type Tx = Prisma.TransactionClient;
 
 export function loyaltyRules(settings: AppSettings): LoyaltyRules {
   return {
@@ -19,9 +18,10 @@ export function loyaltyRules(settings: AppSettings): LoyaltyRules {
 }
 
 async function lockCustomer(tx: Tx, customerId: string) {
-  const rows = await tx.$queryRaw<{ points: number }[]>`SELECT "points" FROM "Customer" WHERE "id" = ${customerId} FOR UPDATE`;
-  if (!rows[0]) throw new ApiError(409, "That customer no longer exists. Pick them again.");
-  return rows[0].points;
+  const found = await lockRow(tx, "Customer", customerId);
+  const customer = found ? await tx.customer.findUnique({ where: { id: customerId }, select: { points: true } }) : null;
+  if (!customer) throw new ApiError(409, "That customer no longer exists. Pick them again.");
+  return customer.points;
 }
 
 /**

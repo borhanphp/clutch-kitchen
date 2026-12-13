@@ -241,16 +241,17 @@ export function PosClient({
   }, [categories, activeCat, query]);
 
   // The bill: what the tab already has (minus cancelled lines) plus anything still unsent.
-  const totals = useMemo(
-    () =>
-      computeTotals({
-        lines: [...sentLines.map((i) => ({ unitPrice: i.unitPrice, quantity: i.quantity })), ...lines],
-        discount,
-        taxRate: settings.taxRate,
-        tip,
-      }),
-    [sentLines, lines, discount, settings.taxRate, tip],
-  );
+  // An online delivery order carries its delivery fee on top (the server adds it the same way).
+  const deliveryFee = tab?.deliveryFee ?? 0;
+  const totals = useMemo(() => {
+    const base = computeTotals({
+      lines: [...sentLines.map((i) => ({ unitPrice: i.unitPrice, quantity: i.quantity })), ...lines],
+      discount,
+      taxRate: settings.taxRate,
+      tip,
+    });
+    return deliveryFee ? { ...base, total: Math.round((base.total + deliveryFee) * 100) / 100 } : base;
+  }, [sentLines, lines, discount, settings.taxRate, tip, deliveryFee]);
   const hasItems = lines.length > 0 || sentLines.length > 0;
 
   // Loyalty: points the guest spends come off what is left to pay; never more than the bill or their balance.
@@ -814,6 +815,7 @@ export function PosClient({
             {totals.discount ? <Row label={t("Discount")} value={`− ${fmt.money(totals.discount)}`} accent /> : null}
             <Row label={t("Tax ({pct}%)", { pct: +(settings.taxRate * 100).toFixed(3) })} value={fmt.money(totals.tax)} muted />
             {totals.tip ? <Row label={t("Tip")} value={fmt.money(totals.tip)} muted /> : null}
+            {deliveryFee ? <Row label={t("Delivery")} value={fmt.money(deliveryFee)} muted /> : null}
             <div className="flex items-baseline justify-between border-t border-line pt-2">
               <dt className="font-semibold">{t("Total")}</dt>
               <dd className="num text-[22px] font-semibold tracking-tight">{fmt.money(totals.total)}</dd>

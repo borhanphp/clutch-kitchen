@@ -4,14 +4,17 @@ import { prisma } from "@/lib/prisma";
 import { parseBody, route } from "@/lib/api";
 import { audit } from "@/lib/audit";
 import { prepSchema, validatePrep } from "@/lib/prep";
+import { currentBranchId } from "@/lib/branch";
+import { flattenStock, withStock } from "@/lib/inventory";
 
-export const GET = route("inventory:view", async () =>
-  prisma.inventoryItem.findMany({
+export const GET = route("inventory:view", async () => {
+  const items = await prisma.inventoryItem.findMany({
     where: { archived: false },
     orderBy: { name: "asc" },
-    include: { supplier: { select: { id: true, name: true } } },
-  }),
-);
+    include: { supplier: { select: { id: true, name: true } }, ...withStock(await currentBranchId()) },
+  });
+  return items.map(flattenStock);
+});
 
 const createSchema = z.object({
   name: z.string().trim().min(1).max(80),
@@ -27,25 +30,32 @@ const createSchema = z.object({
 });
 
 export const POST = route("inventory:edit", async ({ req, session }) => {
-  const { prep, ...body } = await parseBody(req, createSchema);
+  const { prep, quantity, unitCost, ...body } = await parseBody(req, createSchema);
+  const branchId = await currentBranchId();
   const item = await prisma.$transaction(async (tx) => {
     if (prep) await validatePrep(tx, null, prep);
+    // Every branch gets a stock row at the given cost; the opening quantity is in this branch.
+    const branches = await tx.branch.findMany({ select: { id: true } });
     const created = await tx.inventoryItem.create({
       data: {
         ...body,
+        stock: {
+          create: branches.map((b) => ({ branchId: b.id, unitCost, quantity: b.id === branchId ? quantity : 0 })),
+        },
         supplierId: body.supplierId ?? null,
         isPrep: !!prep,
         batchYield: prep?.batchYield ?? null,
         prepComponents: prep ? { create: prep.components } : undefined,
       },
     });
-    if (body.quantity > 0) {
+    if (quantity > 0) {
       await tx.stockMovement.create({
         data: {
+          branchId,
           inventoryItemId: created.id,
           type: "ADJUSTMENT",
-          quantity: body.quantity,
-          unitCost: body.unitCost,
+          quantity,
+          unitCost,
           note: "Opening stock",
           userId: session.user.id,
         },
@@ -57,11 +67,11 @@ export const POST = route("inventory:edit", async ({ req, session }) => {
         action: "inventory.create",
         entity: "InventoryItem",
         entityId: created.id,
-        summary: `Added ${prep ? "prep item" : "stock item"} ${created.name} (${body.quantity} ${created.unit})`,
+        summary: `Added ${prep ? "prep item" : "stock item"} ${created.name} (${quantity} ${created.unit})`,
       },
       tx,
     );
-    return created;
+    return { ...created, quantity, unitCost };
   });
   return NextResponse.json(item, { status: 201 });
 });

@@ -2,7 +2,8 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { ApiError } from "@/lib/api";
 import { audit } from "@/lib/audit";
-import { lockInventoryItem } from "@/lib/inventory";
+import { lockInventoryItem, setStock } from "@/lib/inventory";
+import { currentBranchId } from "@/lib/branch";
 import { round4 } from "@/lib/stock-math";
 
 const TX_OPTIONS = { timeout: 30_000, maxWait: 10_000 };
@@ -31,14 +32,16 @@ export async function recordStockCount(input: StockCountInput, userId: string) {
   const ids = input.lines.map((l) => l.inventoryItemId);
   if (new Set(ids).size !== ids.length) throw new ApiError(400, "Each stock item can only be counted once per count");
 
+  // A count is of the branch the user is working in.
+  const branchId = await currentBranchId();
   return prisma.$transaction(async (tx) => {
-    const count = await tx.stockCount.create({ data: { note: input.note || null, createdById: userId } });
+    const count = await tx.stockCount.create({ data: { branchId, note: input.note || null, createdById: userId } });
     const lines = [...input.lines].sort((a, b) => a.inventoryItemId.localeCompare(b.inventoryItemId));
 
     let changed = 0;
     let varianceValue = 0;
     for (const line of lines) {
-      const item = await lockInventoryItem(tx, line.inventoryItemId);
+      const item = await lockInventoryItem(tx, line.inventoryItemId, branchId);
       if (item.archived) throw new ApiError(409, `${item.name} is archived`);
       const expected = Number(item.quantity);
       const counted = round4(line.counted);
@@ -51,9 +54,10 @@ export async function recordStockCount(input: StockCountInput, userId: string) {
 
       changed++;
       varianceValue += delta * Number(item.unitCost);
-      await tx.inventoryItem.update({ where: { id: item.id }, data: { quantity: counted } });
+      await setStock(tx, branchId, item.id, counted);
       await tx.stockMovement.create({
         data: {
+          branchId,
           inventoryItemId: item.id,
           type: "COUNT",
           quantity: delta,

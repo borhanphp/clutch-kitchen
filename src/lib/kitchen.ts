@@ -1,5 +1,6 @@
 import type { KitchenStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { currentBranchId } from "@/lib/branch";
 
 const ORDER: KitchenStatus[] = ["NEW", "PREPARING", "READY", "SERVED"];
 
@@ -8,9 +9,13 @@ const ORDER: KitchenStatus[] = ["NEW", "PREPARING", "READY", "SERVED"];
  * gets a new round each time more food is sent. Cancelled lines stay on an active ticket, struck through.
  */
 export async function getKitchenTickets(since: Date) {
+  // Each branch's kitchen sees only its own tickets.
   const orders = await prisma.order.findMany({
     where: {
+      branchId: await currentBranchId(),
       status: { in: ["COMPLETED", "OPEN"] },
+      // Online orders reach the kitchen once staff accept them.
+      OR: [{ source: "POS" }, { acceptedAt: { not: null } }],
       createdAt: { gte: since },
       items: { some: { voidedAt: null, kitchenStatus: { not: "SERVED" } } },
     },

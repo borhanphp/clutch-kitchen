@@ -25,7 +25,7 @@ import { getT, titled } from "@/lib/i18n-server";
 export const generateMetadata = titled("Audit log");
 const PAGE_SIZE = 50;
 
-const ENTITIES = ["Order", "MenuItem", "Category", "InventoryItem", "StockCount", "Shift", "Customer", "PurchaseOrder", "Purchase", "Supplier", "Expense", "User", "Setting"];
+const ENTITIES = ["Order", "MenuItem", "Category", "InventoryItem", "StockCount", "StockTransfer", "Shift", "Customer", "PurchaseOrder", "Purchase", "Supplier", "Expense", "User", "Branch", "Domain", "Setting"];
 const toneFor = (action: string): Tone =>
   /void|delete|waste|deactivate/.test(action) ? "bad" : /create|receive/.test(action) ? "good" : /settings|staff|password/.test(action) ? "info" : "neutral";
 
@@ -51,7 +51,7 @@ export default async function AuditPage({
       orderBy: { createdAt: "desc" },
       take: PAGE_SIZE,
       skip: (page - 1) * PAGE_SIZE,
-      include: { user: { select: { name: true } } },
+      include: { user: { select: { name: true } }, branch: { select: { name: true } } },
     }),
     prisma.auditLog.count({ where }),
     prisma.user.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } }),
@@ -107,7 +107,10 @@ export default async function AuditPage({
             {logs.map((l) => (
               <tr key={l.id} className={tbodyRow}>
                 <td className={`${td} whitespace-nowrap text-muted`}>{fmt.dateTime(l.createdAt)}</td>
-                <td className={`${td} whitespace-nowrap`}>{l.user?.name ?? <span className="text-faint">{t("Deleted user")}</span>}</td>
+                <td className={`${td} whitespace-nowrap`}>
+                  {l.user?.name ?? <span className="text-faint">{t("Deleted user")}</span>}
+                  {l.branch ? <p className="text-[12px] text-faint">{l.branch.name}</p> : null}
+                </td>
                 <td className={td}>
                   <Badge tone={toneFor(l.action)}>{l.action}</Badge>
                 </td>

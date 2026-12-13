@@ -3,6 +3,7 @@ import { Search, Users } from "lucide-react";
 import type { Prisma } from "@prisma/client";
 import { requireCapability } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
+import { currentOrgId } from "@/lib/tenant";
 import { getSettings } from "@/lib/settings";
 import { makeFormatter } from "@/lib/format";
 import { Button, EmptyState, Input, PageHeader, Pagination, Select, TableWrap, tbodyRow, td, th, theadRow } from "@/components/ui";
@@ -52,11 +53,13 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
                 COUNT(o."id") AS "visits", SUM(o."total" - o."refunded")::text AS "spent", MAX(o."paidAt") AS "lastVisit"
            FROM "Customer" c
            LEFT JOIN "Order" o ON o."customerId" = c."id" AND o."status" = 'COMPLETED'
-          WHERE c."id" = ANY($1::text[])
+          WHERE c."id" = ANY($1::text[]) AND c."organizationId" = $2
           GROUP BY c."id"
           ORDER BY ${order}
           LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`,
         ids,
+        // Raw SQL skips the tenant filter; the ids are already this organization's, and this makes sure.
+        await currentOrgId(),
       )
     : [];
 

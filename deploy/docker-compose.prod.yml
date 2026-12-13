@@ -1,0 +1,117 @@
+# Production on one VPS: Caddy (TLS) → app and admin → Postgres, plus nightly backups and billing.
+# The admin is built from ../../admin, so the server needs the app/ and admin/ folders side by side.
+#   cd deploy && cp .env.example .env && edit .env
+#   docker compose -f docker-compose.prod.yml up -d --build
+name: clutch
+
+services:
+  caddy:
+    build: ./caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      ROOT_DOMAIN: ${ROOT_DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL}
+      CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN}
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+      - admin
+
+  app:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: app
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?schema=public&connection_limit=10
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # The platform admin (admin.ROOT_DOMAIN): restaurants, plans, domains, invoices and monthly billing.
+  admin:
+    build:
+      context: ../..
+      dockerfile: admin/Dockerfile
+      target: admin
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?schema=public&connection_limit=5
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    # Not published: only the app, the admin and the jobs container can reach it.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  jobs:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      TZ: Asia/Dhaka
+    volumes:
+      - ./jobs:/jobs:ro
+      - ./backups:/backups
+    entrypoint: ["sh", "-c", "crontab /jobs/crontab && exec crond -f -l 8"]
+    depends_on:
+      - db
+      - admin
+
+  # One-off tasks with the full toolchain:
+  #   docker compose -f docker-compose.prod.yml run --rm migrate
+  migrate:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: tools
+    profiles: ["tools"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?schema=public
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Creates (or resets) a platform admin login:
+  #   docker compose -f docker-compose.prod.yml run --rm admin-tools npm run platform:user -- you@example.com "Name" 'password'
+  admin-tools:
+    build:
+      context: ../..
+      dockerfile: admin/Dockerfile
+      target: tools
+    profiles: ["tools"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?schema=public
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

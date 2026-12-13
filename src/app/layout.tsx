@@ -22,7 +22,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   // Start the session lookup now so it runs alongside the settings query instead of after it.
   // Errors are handled by whoever awaits it (the dashboard layout); this only silences the preload.
   getSession().catch(() => {});
-  // The public landing page must load even when the database does not.
+  // Public pages (storefront, sign-in) must load even when the database does not.
   const language = await getSettings().then((s) => s.language, () => "en" as const);
   return (
     <html

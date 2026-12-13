@@ -1,9 +1,9 @@
 import { z } from "zod";
-import type { Prisma } from "@prisma/client";
-import { prisma } from "@/lib/prisma";
+import { prisma, type Tx } from "@/lib/prisma";
 import { ApiError } from "@/lib/api";
 import { audit } from "@/lib/audit";
-import { deductStock, lockInventoryItem, weightedAverageCost } from "@/lib/inventory";
+import { branchCosts, changeStock, deductStock, lockInventoryItem, weightedAverageCost } from "@/lib/inventory";
+import { currentBranchId } from "@/lib/branch";
 import { grossUp, round4 } from "@/lib/stock-math";
 import type { AppSettings } from "@/lib/settings";
 import { expiryFor, recordBatch } from "@/lib/expiry";
@@ -29,7 +29,7 @@ export const prepSchema = z
 export type PrepInput = z.infer<typeof prepSchema>;
 
 /** Checks a prep definition. Prep items are made from raw stock only, so there are no loops. */
-export async function validatePrep(tx: Prisma.TransactionClient, selfId: string | null, prep: NonNullable<PrepInput>) {
+export async function validatePrep(tx: Tx, selfId: string | null, prep: NonNullable<PrepInput>) {
   const ids = prep.components.map((c) => c.inventoryItemId);
   if (new Set(ids).size !== ids.length) throw new ApiError(400, "Each ingredient can only appear once in a batch");
   if (selfId && ids.includes(selfId)) throw new ApiError(400, "A prep item cannot be made from itself");
@@ -54,6 +54,8 @@ export const makeBatchSchema = z.object({
 
 /** Takes the ingredients for `batches` out of stock and puts the prep item in, at their combined cost. */
 export async function makeBatch(prepItemId: string, input: z.infer<typeof makeBatchSchema>, userId: string, settings: AppSettings) {
+  // A batch is made in the branch the user is working in, from that branch's stock.
+  const branchId = await currentBranchId();
   return prisma.$transaction(async (tx) => {
     const prep = await tx.inventoryItem.findUnique({
       where: { id: prepItemId },
@@ -73,24 +75,25 @@ export async function makeBatch(prepItemId: string, input: z.infer<typeof makeBa
     );
     const produced = round4(input.produced ?? Number(prep.batchYield) * input.batches);
     if (!(produced > 0)) throw new ApiError(400, "The batch must make more than zero");
-    const cost = prep.prepComponents.reduce((s, c) => s + (used.get(c.inventoryItemId) ?? 0) * Number(c.inventoryItem.unitCost), 0);
+    const costs = await branchCosts(tx, branchId, [...used.keys()]);
+    const costOf = (id: string) => costs.get(id) ?? 0;
+    const cost = prep.prepComponents.reduce((s, c) => s + (used.get(c.inventoryItemId) ?? 0) * costOf(c.inventoryItemId), 0);
 
     // Lock every row in one stable order so concurrent sales and batches cannot deadlock.
     const order = [...used.keys(), prep.id].sort();
-    let current = prep;
+    let current = { quantity: 0, unitCost: 0 };
     for (const id of order) {
-      if (id === prep.id) current = { ...prep, ...(await lockInventoryItem(tx, id)) };
-      else await deductStock(tx, id, used.get(id)!, settings.allowNegativeStock);
+      if (id === prep.id) {
+        const locked = await lockInventoryItem(tx, id, branchId);
+        current = { quantity: Number(locked.quantity), unitCost: Number(locked.unitCost) };
+      } else await deductStock(tx, branchId, id, used.get(id)!, settings.allowNegativeStock);
     }
 
-    const prevQty = Number(current.quantity);
-    const unitCost = weightedAverageCost(prevQty, Number(current.unitCost), produced, cost / produced);
-    await tx.inventoryItem.update({
-      where: { id: prep.id },
-      data: { quantity: round4(prevQty + produced), unitCost },
-    });
+    const unitCost = weightedAverageCost(current.quantity, current.unitCost, produced, cost / produced);
+    await changeStock(tx, branchId, prep.id, produced, unitCost);
     // A fresh batch keeps for the item's shelf life.
     await recordBatch(tx, {
+      branchId,
       inventoryItemId: prep.id,
       quantity: produced,
       expiresOn: expiryFor(null, prep.shelfLifeDays, settings.timezone),
@@ -102,14 +105,23 @@ export async function makeBatch(prepItemId: string, input: z.infer<typeof makeBa
     await tx.stockMovement.createMany({
       data: [
         ...prep.prepComponents.map((c) => ({
+          branchId,
           inventoryItemId: c.inventoryItemId,
           type: "PREP_OUT" as const,
           quantity: -(used.get(c.inventoryItemId) ?? 0),
-          unitCost: c.inventoryItem.unitCost,
+          unitCost: costOf(c.inventoryItemId),
           userId,
           note,
         })),
-        { inventoryItemId: prep.id, type: "PREP_IN" as const, quantity: produced, unitCost: round4(cost / produced), userId, note },
+        {
+          branchId,
+          inventoryItemId: prep.id,
+          type: "PREP_IN" as const,
+          quantity: produced,
+          unitCost: round4(cost / produced),
+          userId,
+          note,
+        },
       ],
     });
 

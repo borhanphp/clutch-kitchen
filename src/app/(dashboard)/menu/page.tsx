@@ -1,5 +1,7 @@
 import { requireCapability } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
+import { currentBranchId } from "@/lib/branch";
+import { flattenStock, withStock } from "@/lib/inventory";
 import { can } from "@/lib/permissions";
 import { MenuClient } from "./menu-client";
 import { titled } from "@/lib/i18n-server";
@@ -9,7 +11,8 @@ export const generateMetadata = titled("Menu");
 export default async function MenuPage() {
   const session = await requireCapability("menu:view");
   const canEdit = can(session.user.role, "menu:edit");
-  const [categories, inventory] = await Promise.all([
+  const branchId = await currentBranchId();
+  const [categories, stockedInventory] = await Promise.all([
     prisma.category.findMany({
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
       include: {
@@ -22,14 +25,17 @@ export default async function MenuPage() {
             comboSlots: { orderBy: { sortOrder: "asc" }, include: { options: { orderBy: { sortOrder: "asc" } } } },
             inCombos: { select: { slot: { select: { combo: { select: { name: true, archived: true } } } } } },
             _count: { select: { orderItems: true } },
+            branches: { select: { branchId: true, available: true, price: true } },
           },
         },
       },
     }),
     canEdit
-      ? prisma.inventoryItem.findMany({ where: { archived: false }, orderBy: { name: "asc" } })
-      : Promise.resolve([]),
+      ? prisma.inventoryItem.findMany({ where: { archived: false }, orderBy: { name: "asc" }, include: withStock(branchId) })
+      : null,
   ]);
+  // Recipe costs use the current branch's average cost of each ingredient.
+  const inventory = (stockedInventory ?? []).map(flattenStock);
 
   return (
     <MenuClient
@@ -65,6 +71,7 @@ export default async function MenuPage() {
             quantity: s.quantity,
             options: s.options.map((o) => ({ menuItemId: o.menuItemId, extraPrice: Number(o.extraPrice) })),
           })),
+          branches: i.branches.map((b) => ({ branchId: b.branchId, available: b.available, price: b.price == null ? null : Number(b.price) })),
           partOf: [...new Set(i.inCombos.filter((o) => !o.slot.combo.archived).map((o) => o.slot.combo.name))],
         })),
       }))}

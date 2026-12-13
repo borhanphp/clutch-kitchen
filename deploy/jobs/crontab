@@ -1,0 +1,5 @@
+# Times are in the container's zone (TZ=Asia/Dhaka in docker-compose.prod.yml).
+# Database backup every night.
+30 2 * * * sh /jobs/backup.sh >> /proc/1/fd/1 2>&1
+# Billing: bills last month once (on any day after the 1st) and updates overdue statuses daily.
+0 6 * * * sh /jobs/billing.sh >> /proc/1/fd/1 2>&1

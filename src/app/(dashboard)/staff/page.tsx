@@ -21,9 +21,12 @@ export default async function StaffPage() {
       users={users.map((u) => ({
         id: u.id,
         email: u.email,
+        phone: u.phone,
+        username: u.username,
         name: u.name,
         role: u.role,
         active: u.active,
+        branchIds: u.branches.map((b) => b.branchId),
         orders: u._count.orders,
         createdAt: u.createdAt.toISOString(),
       }))}

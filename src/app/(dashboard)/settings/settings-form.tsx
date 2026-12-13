@@ -23,7 +23,16 @@ const LOCALES = [
   ["ar-AE", "Arabic (UAE)"],
 ];
 
-export function SettingsForm({ initial, timezones }: { initial: AppSettings; timezones: string[] }) {
+export function SettingsForm({
+  initial,
+  timezones,
+  storefront,
+}: {
+  initial: AppSettings;
+  timezones: string[];
+  // null when the package has no online ordering.
+  storefront: { url: string } | null;
+}) {
   const router = useRouter();
   const toast = useToast();
   const t = useT();
@@ -45,6 +54,12 @@ export function SettingsForm({ initial, timezones }: { initial: AppSettings; tim
     loyaltyPointValue: String(initial.loyaltyPointValue),
     loyaltyMinRedeem: String(initial.loyaltyMinRedeem),
     expiryWarnDays: String(initial.expiryWarnDays),
+    storefrontEnabled: initial.storefront.enabled,
+    storefrontPickup: initial.storefront.pickup,
+    storefrontDelivery: initial.storefront.delivery,
+    deliveryFee: String(initial.storefront.deliveryFee),
+    minOrder: String(initial.storefront.minOrder),
+    storefrontNotice: initial.storefront.notice ?? "",
   });
   const [busy, setBusy] = useState(false);
 
@@ -84,6 +99,16 @@ export function SettingsForm({ initial, timezones }: { initial: AppSettings; tim
         loyaltyPointValue: Number(form.loyaltyPointValue),
         loyaltyMinRedeem: Math.max(Math.round(Number(form.loyaltyMinRedeem) || 0), 0),
         expiryWarnDays: Math.min(Math.max(Math.round(Number(form.expiryWarnDays) || 0), 0), 60),
+        ...(storefront
+          ? {
+              storefrontEnabled: form.storefrontEnabled,
+              storefrontPickup: form.storefrontPickup,
+              storefrontDelivery: form.storefrontDelivery,
+              deliveryFee: Math.max(Number(form.deliveryFee) || 0, 0),
+              minOrder: Math.max(Number(form.minOrder) || 0, 0),
+              storefrontNotice: form.storefrontNotice,
+            }
+          : {}),
       },
     });
     setBusy(false);
@@ -296,6 +321,43 @@ export function SettingsForm({ initial, timezones }: { initial: AppSettings; tim
           </>
         ) : null}
       </Card>
+
+      {storefront ? (
+        <Card>
+          <CardHeader
+            title={t("Online ordering")}
+            description={t("Guests order from {url}. Orders wait on the Online orders page until you accept them; they pay on delivery or pickup.", { url: storefront.url })}
+          />
+          <label className="flex items-start gap-3 text-sm">
+            <input type="checkbox" checked={form.storefrontEnabled} onChange={(e) => setForm({ ...form, storefrontEnabled: e.target.checked })} className="mt-0.5 size-4 accent-ink" />
+            <span>
+              {t("Take orders on the website")}
+              <span className="block text-[12.5px] text-muted">{t("Off: the address opens the staff sign-in instead.")}</span>
+            </span>
+          </label>
+          {form.storefrontEnabled ? (
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={form.storefrontDelivery} onChange={(e) => setForm({ ...form, storefrontDelivery: e.target.checked })} className="size-4 accent-ink" />
+                {t("Delivery")}
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={form.storefrontPickup} onChange={(e) => setForm({ ...form, storefrontPickup: e.target.checked })} className="size-4 accent-ink" />
+                {t("Pickup")}
+              </label>
+              <Field label={t("Delivery fee")}>
+                <Input type="number" min="0" step="any" value={form.deliveryFee} onChange={(e) => setForm({ ...form, deliveryFee: e.target.value })} />
+              </Field>
+              <Field label={t("Minimum order")} hint={t("Before tax and delivery. 0: no minimum.")}>
+                <Input type="number" min="0" step="any" value={form.minOrder} onChange={(e) => setForm({ ...form, minOrder: e.target.value })} />
+              </Field>
+              <Field label={t("Notice at the top of the page")} className="sm:col-span-2">
+                <Input value={form.storefrontNotice} onChange={(e) => setForm({ ...form, storefrontNotice: e.target.value })} maxLength={200} placeholder={t("e.g. Free delivery within 3 km")} />
+              </Field>
+            </div>
+          ) : null}
+        </Card>
+      ) : null}
 
       <div className="flex justify-end">
         <Button type="submit" disabled={busy}>

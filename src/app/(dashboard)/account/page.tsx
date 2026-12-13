@@ -11,7 +11,7 @@ export default async function AccountPage() {
   const t = await getT();
   return (
     <div className="max-w-2xl">
-      <PageHeader title={t("My account")} description={`${session.user.email} · ${t(enumLabel(session.user.role))}`} />
+      <PageHeader title={t("My account")} description={[session.user.email, t(enumLabel(session.user.role))].filter(Boolean).join(" · ")} />
       <AccountForms name={session.user.name} />
     </div>
   );

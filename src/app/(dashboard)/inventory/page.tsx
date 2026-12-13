@@ -1,5 +1,7 @@
 import { requireCapability } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
+import { currentBranchId } from "@/lib/branch";
+import { flattenStock, withStock } from "@/lib/inventory";
 import { can } from "@/lib/permissions";
 import { getSettings } from "@/lib/settings";
 import { InventoryClient } from "./inventory-client";
@@ -17,7 +19,8 @@ export default async function InventoryPage({
   const sp = await searchParams;
   const filter = sp.filter === "low" || sp.filter === "archived" ? sp.filter : "all";
 
-  const [settings, items, suppliers, recipeCounts, prepCounts, optionCounts, active] = await Promise.all([
+  const branchId = await currentBranchId();
+  const [settings, stockedItems, suppliers, recipeCounts, prepCounts, optionCounts, stockedActive] = await Promise.all([
     getSettings(),
     prisma.inventoryItem.findMany({
       where: { archived: filter === "archived" },
@@ -25,6 +28,7 @@ export default async function InventoryPage({
       include: {
         supplier: { select: { id: true, name: true } },
         prepComponents: { select: { inventoryItemId: true, quantityUsed: true } },
+        ...withStock(branchId),
       },
     }),
     prisma.supplier.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
@@ -35,9 +39,11 @@ export default async function InventoryPage({
     prisma.inventoryItem.findMany({
       where: { archived: false },
       orderBy: { name: "asc" },
-      select: { id: true, name: true, unit: true, unitCost: true, trimLossPercent: true, isPrep: true, quantity: true },
+      select: { id: true, name: true, unit: true, trimLossPercent: true, isPrep: true, ...withStock(branchId) },
     }),
   ]);
+  const items = stockedItems.map(flattenStock);
+  const active = stockedActive.map(flattenStock);
   const count = (rows: { inventoryItemId: string; _count: number }[]) => new Map(rows.map((r) => [r.inventoryItemId, r._count]));
   const expiry = await expirySummary(settings);
   const usedIn = count(recipeCounts);

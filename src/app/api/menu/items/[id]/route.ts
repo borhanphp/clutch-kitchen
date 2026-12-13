@@ -1,6 +1,5 @@
 import { z } from "zod";
-import type { Prisma } from "@prisma/client";
-import { prisma } from "@/lib/prisma";
+import { prisma, type Tx } from "@/lib/prisma";
 import { ApiError, parseBody, route } from "@/lib/api";
 import { audit } from "@/lib/audit";
 import { combosUsing, menuItemSchema, syncCombo, syncModifiers, validateCombo, validateModifiers, validateRecipes } from "@/lib/menu";
@@ -69,7 +68,7 @@ export const PATCH = route<{ id: string }>("menu:edit", async ({ req, params, se
 });
 
 /** A dish inside a live set meal cannot be removed, or the set meal could no longer be made. */
-async function refuseIfInCombo(tx: Prisma.TransactionClient, id: string, name: string) {
+async function refuseIfInCombo(tx: Tx, id: string, name: string) {
   const combos = await combosUsing(tx, id);
   if (combos.length) {
     throw new ApiError(409, `${name} is part of the set meal ${combos.join(", ")}. Take it out of the set meal first.`);

@@ -1,15 +1,14 @@
 import { z } from "zod";
-import type { Prisma } from "@prisma/client";
-import { prisma } from "@/lib/prisma";
+import { prisma, type Tx } from "@/lib/prisma";
 import { ApiError } from "@/lib/api";
 import { audit } from "@/lib/audit";
 import { isYmd, todayYmd, ymdToDateColumn } from "@/lib/dates";
-import { deductStock, lockInventoryItem } from "@/lib/inventory";
+import { deductStock, flattenStock, lockInventoryItem, withStock } from "@/lib/inventory";
+import { currentBranchId } from "@/lib/branch";
 import { round4 } from "@/lib/stock-math";
 import type { AppSettings } from "@/lib/settings";
 import { addDays, batchesLeft, daysUntil, expiryStatus } from "@/lib/expiry-math";
 
-type Tx = Prisma.TransactionClient;
 const TX_OPTIONS = { timeout: 20_000, maxWait: 10_000 };
 
 export const expiryDateSchema = z
@@ -31,10 +30,12 @@ export function expiryFor(given: string | null | undefined, shelfLifeDays: numbe
  */
 export async function recordBatch(
   tx: Tx,
-  args: { inventoryItemId: string; quantity: number; expiresOn: Date | null; purchaseId?: string; note?: string },
+  args: { branchId: string; inventoryItemId: string; quantity: number; expiresOn: Date | null; purchaseId?: string; note?: string },
 ) {
+  const { branchId } = args;
   await tx.stockBatch.create({
     data: {
+      branchId,
       inventoryItemId: args.inventoryItemId,
       quantity: args.quantity,
       expiresOn: args.expiresOn,
@@ -43,8 +44,14 @@ export async function recordBatch(
     },
   });
   const [item, open] = await Promise.all([
-    tx.inventoryItem.findUniqueOrThrow({ where: { id: args.inventoryItemId }, select: { quantity: true } }),
-    tx.stockBatch.findMany({ where: { inventoryItemId: args.inventoryItemId, closedAt: null }, select: { id: true, quantity: true, receivedAt: true } }),
+    tx.branchStock.findUniqueOrThrow({
+      where: { branchId_inventoryItemId: { branchId, inventoryItemId: args.inventoryItemId } },
+      select: { quantity: true },
+    }),
+    tx.stockBatch.findMany({
+      where: { branchId, inventoryItemId: args.inventoryItemId, closedAt: null },
+      select: { id: true, quantity: true, receivedAt: true },
+    }),
   ]);
   const left = batchesLeft(Number(item.quantity), open.map((b) => ({ ...b, quantity: Number(b.quantity) })));
   const usedUp = open.filter((b) => (left.get(b.id) ?? 0) <= 0).map((b) => b.id);
@@ -67,23 +74,24 @@ export type ExpiryRow = {
   supplier: string | null;
 };
 
-/** Open lots with an expiry date that still hold stock, soonest first. */
+/** Open lots in the current branch with an expiry date that still hold stock, soonest first. */
 export async function getExpiryList(settings: AppSettings, { withinDays }: { withinDays?: number } = {}) {
   const today = todayYmd(settings.timezone);
-  const items = await prisma.inventoryItem.findMany({
-    where: { archived: false, batches: { some: { closedAt: null, expiresOn: { not: null } } } },
+  const branchId = await currentBranchId();
+  const found = await prisma.inventoryItem.findMany({
+    where: { archived: false, batches: { some: { branchId, closedAt: null, expiresOn: { not: null } } } },
     select: {
       id: true,
       name: true,
       unit: true,
-      quantity: true,
-      unitCost: true,
+      ...withStock(branchId),
       batches: {
-        where: { closedAt: null },
+        where: { branchId, closedAt: null },
         select: { id: true, quantity: true, receivedAt: true, expiresOn: true, purchase: { select: { supplier: { select: { name: true } } } } },
       },
     },
   });
+  const items = found.map(flattenStock);
   const rows: ExpiryRow[] = [];
   for (const item of items) {
     const left = batchesLeft(Number(item.quantity), item.batches.map((b) => ({ ...b, quantity: Number(b.quantity) })));
@@ -131,10 +139,10 @@ export async function closeBatch(batchId: string, input: z.infer<typeof closeBat
   return prisma.$transaction(async (tx) => {
     const batch = await tx.stockBatch.findUnique({ where: { id: batchId } });
     if (!batch) throw new ApiError(404, "Batch not found");
-    const item = await lockInventoryItem(tx, batch.inventoryItemId);
+    const item = await lockInventoryItem(tx, batch.inventoryItemId, batch.branchId);
     if (batch.closedAt) throw new ApiError(409, "This batch was already dealt with");
     const open = await tx.stockBatch.findMany({
-      where: { inventoryItemId: item.id, closedAt: null },
+      where: { branchId: batch.branchId, inventoryItemId: item.id, closedAt: null },
       select: { id: true, quantity: true, receivedAt: true },
     });
     const left = round4(batchesLeft(Number(item.quantity), open.map((b) => ({ ...b, quantity: Number(b.quantity) }))).get(batch.id) ?? 0);
@@ -142,9 +150,10 @@ export async function closeBatch(batchId: string, input: z.infer<typeof closeBat
 
     if (input.action === "waste" && left > 0) {
       // The lot's stock is on hand by definition, so this never needs to go negative.
-      await deductStock(tx, item.id, left, true);
+      await deductStock(tx, batch.branchId, item.id, left, true);
       await tx.stockMovement.create({
         data: {
+          branchId: batch.branchId,
           inventoryItemId: item.id,
           type: "WASTE",
           quantity: -left,

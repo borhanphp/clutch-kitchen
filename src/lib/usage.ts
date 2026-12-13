@@ -2,7 +2,8 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { ApiError } from "@/lib/api";
 import { audit } from "@/lib/audit";
-import { deductStock } from "@/lib/inventory";
+import { branchCosts, changeStock, deductStock } from "@/lib/inventory";
+import { currentBranchId } from "@/lib/branch";
 import { addNeeds, roundNeeds, unitNeeds, type RecipeLine } from "@/lib/stock-math";
 import type { AppSettings } from "@/lib/settings";
 
@@ -23,6 +24,7 @@ export function ingredientUsage(recipes: RecipeLine[], quantity: number, lossOf:
 }
 
 export async function recordUsage(input: RecordUsageInput, userId: string, settings: AppSettings) {
+  const branchId = await currentBranchId();
   return prisma.$transaction(async (tx) => {
     const menuItem = await tx.menuItem.findUnique({
       where: { id: input.menuItemId },
@@ -45,11 +47,12 @@ export async function recordUsage(input: RecordUsageInput, userId: string, setti
     // Lock rows in a stable order so concurrent writers cannot deadlock.
     const ordered = [...totals].sort(([a], [b]) => a.localeCompare(b));
     for (const [inventoryItemId, qty] of ordered) {
-      await deductStock(tx, inventoryItemId, qty, settings.allowNegativeStock);
+      await deductStock(tx, branchId, inventoryItemId, qty, settings.allowNegativeStock);
     }
 
     const log = await tx.usageLog.create({
       data: {
+        branchId,
         menuItemId: menuItem.id,
         name: menuItem.name,
         quantity: input.quantity,
@@ -58,10 +61,11 @@ export async function recordUsage(input: RecordUsageInput, userId: string, setti
       },
     });
 
-    const costs = new Map(menuItem.recipes.map((r) => [r.inventoryItemId, r.inventoryItem.unitCost]));
+    const costs = await branchCosts(tx, branchId, [...totals.keys()]);
     const label = `${input.quantity} × ${menuItem.name}${input.note ? ` (${input.note})` : ""}`;
     await tx.stockMovement.createMany({
       data: ordered.map(([inventoryItemId, qty]) => ({
+        branchId,
         inventoryItemId,
         type: "USAGE" as const,
         quantity: -qty,
@@ -102,14 +106,12 @@ export async function reverseUsage(id: string, userId: string) {
       where: { usageLogId: id, type: "USAGE", quantity: { lt: 0 } },
     });
     for (const m of taken) {
-      await tx.inventoryItem.update({
-        where: { id: m.inventoryItemId },
-        data: { quantity: { increment: -Number(m.quantity) } },
-      });
+      await changeStock(tx, m.branchId, m.inventoryItemId, -Number(m.quantity));
     }
     if (taken.length) {
       await tx.stockMovement.createMany({
         data: taken.map((m) => ({
+          branchId: m.branchId,
           inventoryItemId: m.inventoryItemId,
           type: "USAGE" as const,
           quantity: -Number(m.quantity),

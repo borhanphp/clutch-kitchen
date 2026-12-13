@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import type { BranchWhere } from "@/lib/branch";
 import { hourInZone, labelForDay, ymdInZone, ymdToDateColumn, type ResolvedRange } from "@/lib/dates";
 import { round2 } from "@/lib/pricing";
 
@@ -26,15 +27,17 @@ const bump = (map: Map<string, Bucket>, key: string, amount: number, count = 1) 
 export async function getReport(
   range: ResolvedRange,
   timezone: string,
-  { includeProfit }: { includeProfit: boolean },
+  { includeProfit, where = {} }: { includeProfit: boolean; where?: BranchWhere },
 ) {
   const window = { gte: range.start, lte: range.end };
   const [orders, voided, expenses, waste, refunds] = await Promise.all([
     prisma.order.findMany({
       // A sale counts on the day it was paid (an evening tab can be settled after midnight).
-      where: { status: "COMPLETED", paidAt: window },
+      where: { ...where, status: "COMPLETED", paidAt: window },
       select: {
         paidAt: true,
+        source: true,
+        branch: { select: { name: true } },
         subtotal: true,
         discount: true,
         tax: true,
@@ -57,13 +60,14 @@ export async function getReport(
       },
     }),
     prisma.order.aggregate({
-      where: { status: "VOIDED", createdAt: window },
+      where: { ...where, status: "VOIDED", createdAt: window },
       _count: true,
       _sum: { total: true },
     }),
     includeProfit
       ? prisma.expense.findMany({
           where: {
+            ...where,
             date: { gte: ymdToDateColumn(range.fromYmd), lte: ymdToDateColumn(range.toYmd) },
           },
           select: { category: true, amount: true, date: true },
@@ -71,20 +75,20 @@ export async function getReport(
       : Promise.resolve([]),
     includeProfit
       ? prisma.stockMovement.findMany({
-          where: { type: "WASTE", createdAt: window },
+          where: { ...where, type: "WASTE", createdAt: window },
           select: { quantity: true, unitCost: true },
         })
       : Promise.resolve([]),
     // Refunds count on the day the money went back, against orders that still stand.
     prisma.refund.findMany({
-      where: { createdAt: window, order: { status: "COMPLETED" } },
+      where: { ...where, createdAt: window, order: { status: "COMPLETED" } },
       select: {
         createdAt: true,
         amount: true,
         netAmount: true,
         taxAmount: true,
         method: true,
-        order: { select: { orderType: true, createdBy: { select: { name: true } } } },
+        order: { select: { orderType: true, source: true, branch: { select: { name: true } }, createdBy: { select: { name: true } } } },
         lines: {
           select: {
             quantity: true,
@@ -119,6 +123,14 @@ export async function getReport(
   const orderTypes = new Map<string, Bucket>();
   const categories = new Map<string, Bucket>();
   const items = new Map<string, { name: string; qty: number; revenue: number; cogs: number }>();
+  // Branch comparison: net sales, orders and food cost of each branch.
+  const branches = new Map<string, { name: string; netSales: number; orders: number; cogs: number }>();
+  const branchRow = (name: string) => {
+    const row = branches.get(name) ?? { name, netSales: 0, orders: 0, cogs: 0 };
+    branches.set(name, row);
+    return row;
+  };
+  const sources = new Map<string, Bucket>();
 
   for (const o of orders) {
     const sub = Number(o.subtotal);
@@ -142,8 +154,13 @@ export async function getReport(
     }
 
     for (const p of o.payments) bump(payments, p.method, Number(p.amount));
-    bump(staff, o.createdBy.name, net);
+    bump(staff, o.createdBy?.name ?? "Online", net);
     bump(orderTypes, o.orderType, net);
+    bump(sources, o.source, net);
+    const br = branchRow(o.branch.name);
+    br.netSales += net;
+    br.orders += 1;
+    br.cogs += orderCogs;
 
     // Spread the order discount across lines so item revenue sums to net sales.
     const ratio = sub > 0 ? net / sub : 0;
@@ -177,8 +194,12 @@ export async function getReport(
       point.cogs -= refundCogs;
     }
     bump(payments, r.method, -amount, 0);
-    bump(staff, r.order.createdBy.name, -net, 0);
+    bump(staff, r.order.createdBy?.name ?? "Online", -net, 0);
     bump(orderTypes, r.order.orderType, -net, 0);
+    bump(sources, r.order.source, -net, 0);
+    const br = branchRow(r.order.branch.name);
+    br.netSales -= net;
+    br.cogs -= refundCogs;
     for (const l of r.lines) {
       bump(categories, l.orderItem.menuItem.category.name, -Number(l.amount), -l.quantity);
       const it = items.get(l.orderItem.menuItemId) ?? { name: l.orderItem.name, qty: 0, revenue: 0, cogs: 0 };
@@ -256,6 +277,17 @@ export async function getReport(
     payments: toList(payments),
     staff: toList(staff),
     orderTypes: toList(orderTypes),
+    sources: toList(sources),
+    branches: [...branches.values()]
+      .map((b) => ({
+        name: b.name,
+        netSales: round2(b.netSales),
+        orders: b.orders,
+        avgTicket: b.orders ? round2(b.netSales / b.orders) : 0,
+        cogs: includeProfit ? round2(b.cogs) : 0,
+        grossProfit: includeProfit ? round2(b.netSales - b.cogs) : 0,
+      }))
+      .sort((a, b) => b.netSales - a.netSales),
     categories: toList(categories),
     expensesByCategory: includeProfit ? toList(expenseCats) : [],
     topItems: [...items.values()]

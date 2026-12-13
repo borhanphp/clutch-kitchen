@@ -7,7 +7,7 @@ import { prisma } from "@/lib/prisma";
 // bounds staleness for changes made elsewhere (another server instance, direct DB edits).
 const TTL_MS = 60_000;
 
-type FreshUser = { role: Role; active: boolean; name: string; email: string } | null;
+type FreshUser = { role: Role; active: boolean; name: string; email: string | null } | null;
 type Entry = { value: FreshUser; expires: number };
 
 const globalForCache = globalThis as unknown as { userCache: Map<string, Entry> | undefined };

@@ -22,6 +22,8 @@ import {
 import { SalesChart } from "@/components/sales-chart";
 import { RangePicker } from "@/components/range-picker";
 import { getT, titled } from "@/lib/i18n-server";
+import { branchView } from "@/lib/branch";
+import { BranchFilter } from "@/components/branch-filter";
 
 export const generateMetadata = titled("Reports");
 
@@ -29,7 +31,7 @@ export const generateMetadata = titled("Reports");
 export default async function ReportsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ period?: string; from?: string; to?: string }>;
+  searchParams: Promise<{ period?: string; from?: string; to?: string; branch?: string }>;
 }) {
   const session = await requireCapability("reports:today");
   const full = can(session.user.role, "reports:full");
@@ -48,15 +50,19 @@ export default async function ReportsPage({
     range = resolveRange("week", null, null, settings.timezone);
   }
 
-  const report = await getReport(range, settings.timezone, { includeProfit: full });
+  // Cashiers see their working branch only; managers and owners can pick one or all.
+  const view = await branchView(full ? sp.branch : null);
+  const report = await getReport(range, settings.timezone, { includeProfit: full, where: view.where });
   const { sales, profit } = report;
-  const exportQs = new URLSearchParams({ period: range.period, ...(range.period === "custom" ? { from: range.fromYmd, to: range.toYmd } : {}) });
+  const keep = view.canAll ? { branch: view.selected } : undefined;
+  const exportQs = new URLSearchParams({ period: range.period, ...(range.period === "custom" ? { from: range.fromYmd, to: range.toYmd } : {}), ...keep });
+  const branchName = view.selected === "all" ? t("All branches") : view.branches.find((b) => b.id === view.selected)?.name;
   const rangeLabel = range.fromYmd === range.toYmd ? fmt.calendarDate(range.fromYmd) : `${fmt.calendarDate(range.fromYmd)} – ${fmt.calendarDate(range.toYmd)}`;
 
   return (
     <div>
       <PageHeader
-        eyebrow={rangeLabel}
+        eyebrow={view.canAll && branchName ? `${branchName} · ${rangeLabel}` : rangeLabel}
         title={t("Sales & profit")}
         description={full ? t("Net sales exclude tax and tips, after discounts and refunds. Voided orders are excluded.") : t("Today's sales. Profit figures are visible to managers.")}
         actions={
@@ -88,7 +94,15 @@ export default async function ReportsPage({
         }
       />
 
-      {full ? <RangePicker basePath="/reports" range={range} t={t} /> : null}
+      {full ? (
+        <RangePicker
+          basePath="/reports"
+          range={range}
+          t={t}
+          keep={keep}
+          extra={view.canAll ? <BranchFilter branches={view.branches} selected={view.selected} /> : null}
+        />
+      ) : null}
 
       {rangeError ? (
         <p className="mb-4 flex items-center gap-2 rounded-lg bg-warn-bg px-3 py-2 text-sm text-warn">
@@ -144,7 +158,41 @@ export default async function ReportsPage({
         <SalesChart data={report.series} showProfit={!!profit} firstColumn={report.granularity === "hour" ? "Hour" : "Date"} />
       </Card>
 
+      {view.selected === "all" && report.branches.length > 0 ? (
+        <div className="mt-4">
+          <h2 className="mb-3 text-[15px] font-semibold tracking-tight">{t("Branch comparison")}</h2>
+          <TableWrap>
+            <thead>
+              <tr className={theadRow}>
+                <th className={th}>{t("Branch")}</th>
+                <th className={`${th} text-right`}>{t("Orders")}</th>
+                <th className={`${th} text-right`}>{t("Net sales")}</th>
+                <th className={`${th} text-right`}>{t("Average ticket")}</th>
+                {profit ? <th className={`${th} text-right`}>{t("Gross profit")}</th> : null}
+              </tr>
+            </thead>
+            <tbody>
+              {report.branches.map((b) => (
+                <tr key={b.name} className={tbodyRow}>
+                  <td className={`${td} font-medium`}>{b.name}</td>
+                  <td className={`${td} num text-right`}>{b.orders}</td>
+                  <td className={`${td} num text-right`}>{fmt.money(b.netSales)}</td>
+                  <td className={`${td} num text-right`}>{fmt.money(b.avgTicket)}</td>
+                  {profit ? <td className={`${td} num text-right`}>{fmt.money(b.grossProfit)}</td> : null}
+                </tr>
+              ))}
+            </tbody>
+          </TableWrap>
+        </div>
+      ) : null}
+
       <div className="mt-4 grid gap-4 lg:grid-cols-3">
+        {report.sources.some((s) => s.name === "STOREFRONT") ? (
+          <Card>
+            <CardHeader title={t("Sales channels")} description={t("Net sales")} />
+            <BarList rows={report.sources.map((s) => ({ name: s.name === "STOREFRONT" ? t("Online") : t("In store"), amount: s.amount, sub: t("{n} orders", { n: s.count }) }))} format={fmt.money} empty={t("No sales")} />
+          </Card>
+        ) : null}
         <Card>
           <CardHeader title={t("Payment methods")} description={t("Money collected, including tax and tips")} />
           <BarList rows={report.payments.map((p) => ({ name: t(enumLabel(p.name)), amount: p.amount, sub: `${p.count}×` }))} format={fmt.money} empty={t("No payments")} />

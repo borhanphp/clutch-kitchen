@@ -3,13 +3,20 @@ import { parseBody, route } from "@/lib/api";
 import { audit } from "@/lib/audit";
 import { ymdToDateColumn } from "@/lib/dates";
 import { expenseSchema } from "@/lib/expenses";
+import { canUseBranch } from "@/lib/branch";
+import { ApiError } from "@/lib/api";
 
 export const PATCH = route<{ id: string }>("expenses", async ({ req, params, session }) => {
   const body = await parseBody(req, expenseSchema.partial());
   const before = await prisma.expense.findUniqueOrThrow({ where: { id: params.id } });
+  if (!(await canUseBranch(before.branchId))) throw new ApiError(404, "Expense not found");
+  if (body.branchId !== undefined && !(await canUseBranch(body.branchId))) {
+    throw new ApiError(403, "You cannot move expenses to that branch");
+  }
   const expense = await prisma.expense.update({
     where: { id: params.id },
     data: {
+      branchId: body.branchId,
       category: body.category,
       amount: body.amount,
       date: body.date ? ymdToDateColumn(body.date) : undefined,
@@ -27,6 +34,8 @@ export const PATCH = route<{ id: string }>("expenses", async ({ req, params, ses
 });
 
 export const DELETE = route<{ id: string }>("expenses", async ({ params, session }) => {
+  const found = await prisma.expense.findUniqueOrThrow({ where: { id: params.id }, select: { branchId: true } });
+  if (!(await canUseBranch(found.branchId))) throw new ApiError(404, "Expense not found");
   const expense = await prisma.expense.delete({ where: { id: params.id } });
   await audit({
     userId: session.user.id,

@@ -5,6 +5,7 @@ import { getReport } from "@/lib/reports";
 import { getSettings } from "@/lib/settings";
 import { toCsv } from "@/lib/csv";
 import { getStockReport } from "@/lib/stock-report";
+import { branchView } from "@/lib/branch";
 
 const TYPES = ["summary", "daily", "items", "orders", "stock"] as const;
 type ExportType = (typeof TYPES)[number];
@@ -16,12 +17,14 @@ export const GET = route("reports:full", async ({ req }) => {
     : "summary";
   const settings = await getSettings();
   const range = resolveRange(sp.get("period"), sp.get("from"), sp.get("to"), settings.timezone);
+  const view = await branchView(sp.get("branch"));
 
   let rows: (string | number | null)[][];
   if (type === "stock") {
-    const report = await getStockReport(range);
+    // Stock is kept per branch; "all branches" exports the working branch.
+    const report = await getStockReport(range, view.selected === "all" ? undefined : view.selected);
     rows = [
-      ["Item", "Unit", "Opening", "Purchased", "POS sales", "Manual usage", "Void returns", "Waste", "Prep", "Adjusted", "Count variance", "Closing", "Unit cost", "Closing value"],
+      ["Item", "Unit", "Opening", "Purchased", "POS sales", "Manual usage", "Void returns", "Waste", "Prep", "Transfers", "Adjusted", "Count variance", "Closing", "Unit cost", "Closing value"],
       ...report.rows.map((r) => [
         r.name,
         r.unit,
@@ -32,6 +35,7 @@ export const GET = route("reports:full", async ({ req }) => {
         r.voidReturned,
         r.wasted,
         r.prep,
+        r.transferred,
         r.adjusted,
         r.countVariance,
         r.closing,
@@ -44,19 +48,20 @@ export const GET = route("reports:full", async ({ req }) => {
     ];
   } else if (type === "orders") {
     const orders = await prisma.order.findMany({
-      where: { createdAt: { gte: range.start, lte: range.end } },
+      where: { ...view.where, createdAt: { gte: range.start, lte: range.end } },
       orderBy: { createdAt: "asc" },
-      include: { payments: true, createdBy: { select: { name: true } } },
+      include: { payments: true, createdBy: { select: { name: true } }, branch: { select: { code: true } } },
     });
     rows = [
-      ["Order #", "Date", "Status", "Type", "Table", "Staff", "Subtotal", "Discount", "Tax", "Tip", "Total", "Payments"],
+      ["Branch", "Order #", "Date", "Status", "Type", "Table", "Staff", "Subtotal", "Discount", "Tax", "Tip", "Total", "Payments"],
       ...orders.map((o) => [
+        o.branch.code,
         o.orderNumber,
         `${ymdInZone(o.createdAt, settings.timezone)} ${o.createdAt.toLocaleTimeString("en-GB", { timeZone: settings.timezone })}`,
         o.status,
         o.orderType,
         o.tableNumber,
-        o.createdBy.name,
+        o.createdBy?.name ?? "Online",
         Number(o.subtotal),
         Number(o.discount),
         Number(o.tax),
@@ -66,7 +71,7 @@ export const GET = route("reports:full", async ({ req }) => {
       ]),
     ];
   } else {
-    const report = await getReport(range, settings.timezone, { includeProfit: true });
+    const report = await getReport(range, settings.timezone, { includeProfit: true, where: view.where });
     const p = report.profit!;
     if (type === "daily") {
       rows = [
@@ -106,6 +111,9 @@ export const GET = route("reports:full", async ({ req }) => {
         [],
         ["Expense category", "Amount"],
         ...report.expensesByCategory.map((x) => [x.name, x.amount]),
+        ...(report.branches.length > 1
+          ? [[], ["Branch", "Orders", "Net sales", "Gross profit"], ...report.branches.map((b) => [b.name, b.orders, b.netSales, b.grossProfit])]
+          : []),
       ];
     }
   }

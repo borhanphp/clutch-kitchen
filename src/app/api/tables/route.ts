@@ -3,12 +3,16 @@ import { prisma } from "@/lib/prisma";
 import { parseBody, route } from "@/lib/api";
 import { audit } from "@/lib/audit";
 import { tableSchema } from "@/lib/tables";
+import { currentBranchId } from "@/lib/branch";
 
 export const POST = route("tables:edit", async ({ req, session }) => {
   const body = await parseBody(req, tableSchema);
-  const last = await prisma.diningTable.aggregate({ _max: { sortOrder: true } });
+  // Each branch has its own floor plan.
+  const branchId = await currentBranchId();
+  const last = await prisma.diningTable.aggregate({ where: { branchId }, _max: { sortOrder: true } });
   const table = await prisma.diningTable.create({
     data: {
+      branchId,
       name: body.name,
       seats: body.seats ?? 4,
       area: body.area || null,

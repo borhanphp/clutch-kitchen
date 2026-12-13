@@ -12,7 +12,7 @@ import { api } from "@/lib/client-api";
 import { cn } from "@/lib/format";
 import { clockIn, daysLabel, ruleActiveAt, type PriceRuleDef } from "@/lib/price-rules";
 
-type Special = PriceRuleDef & { active: boolean };
+type Special = PriceRuleDef & { active: boolean; branchId: string | null; branchName: string | null };
 type MenuCategory = { id: string; name: string; items: { id: string; name: string; price: number }[] };
 
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -111,6 +111,7 @@ export function SpecialsClient({ specials, categories, canEdit }: { specials: Sp
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <h2 className="font-semibold tracking-tight">{s.name}</h2>
+                      {s.branchName ? <Badge tone="info">{s.branchName}</Badge> : null}
                       <Badge tone={st.tone}>{st.label}</Badge>
                     </div>
                     <p className="mt-1 text-[13px] text-ink-2">{when(s)}</p>
@@ -183,10 +184,11 @@ function SpecialEditor({
 }) {
   const t = useT();
   const toast = useToast();
-  const { fmt } = useApp();
+  const { fmt, branches } = useApp();
   const allItems = useMemo(() => categories.flatMap((c) => c.items), [categories]);
   const itemById = useMemo(() => new Map(allItems.map((i) => [i.id, i])), [allItems]);
   const [form, setForm] = useState({
+    branchId: special?.branchId ?? "",
     name: special?.name ?? "",
     active: special?.active ?? true,
     days: special?.days ?? [0, 1, 2, 3, 4, 5, 6],
@@ -239,6 +241,7 @@ function SpecialEditor({
       type: form.type,
       percentOff: percent ? pct : null,
       allItems: percent && form.allItems,
+      branchId: form.branchId || null,
       categoryIds: percent && !form.allItems ? form.categoryIds : [],
       items: percent && form.allItems ? [] : items.map((i) => ({ menuItemId: i.menuItemId, price: percent ? null : Number(i.price) })),
     };
@@ -264,6 +267,18 @@ function SpecialEditor({
           <Field label={t("Name")}>
             <Input value={form.name} maxLength={60} required placeholder={t("e.g. Happy hour")} onChange={(e) => setForm({ ...form, name: e.target.value })} />
           </Field>
+          {branches.length > 1 ? (
+            <Field label={t("Runs in")} className="sm:col-span-2">
+              <Select value={form.branchId} onChange={(e) => setForm({ ...form, branchId: e.target.value })}>
+                <option value="">{t("All branches")}</option>
+                {branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          ) : null}
           <Field label={t("Type")}>
             <div className="grid grid-cols-2 rounded-lg bg-sunken p-0.5">
               {(

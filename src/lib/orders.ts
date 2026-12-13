@@ -1,20 +1,22 @@
 import { z } from "zod";
 import { DiscountType, KitchenStatus, OrderType, PaymentMethod, type Prisma } from "@prisma/client";
-import { prisma } from "@/lib/prisma";
+import { lockRow, prisma, type Tx } from "@/lib/prisma";
 import { ApiError } from "@/lib/api";
 import { audit } from "@/lib/audit";
 import { computeTotals, round2, settlePayments, type DiscountInput } from "@/lib/pricing";
-import { deductStock } from "@/lib/inventory";
+import { branchCosts, changeStock, deductStock } from "@/lib/inventory";
+import { currentBranchId } from "@/lib/branch";
 import { addNeeds, needsCost, roundNeeds, unitNeeds, type ModifierDef } from "@/lib/stock-math";
 import type { AppSettings } from "@/lib/settings";
 import { shiftForPayment } from "@/lib/shifts";
-import { requireCustomer } from "@/lib/customers";
+import { phoneKey, requireCustomer } from "@/lib/customers";
+import { randomBytes } from "node:crypto";
 import { loyaltyRules, prepareRedeem, reverseLoyalty, settleLoyalty } from "@/lib/loyalty";
 import { comboRecipe, picksExtra, resolvePicks, type ComboPick, type ComboSlotDef } from "@/lib/combo-math";
 import { priceNow } from "@/lib/price-rules";
 import { runningSpecials } from "@/lib/specials";
+import { availableIn, branchOverrides, priceIn } from "@/lib/branch-menu";
 
-type Tx = Prisma.TransactionClient;
 
 const TX_OPTIONS = { timeout: 20_000, maxWait: 10_000 };
 
@@ -106,7 +108,7 @@ type PricedLine = {
 };
 
 /** Prices each line and works out the stock it takes: recipe, options and trimming loss. */
-async function priceLines(tx: Tx, items: LineInput[], settings: AppSettings) {
+async function priceLines(tx: Tx, items: LineInput[], settings: AppSettings, branchId: string) {
   const ids = [...new Set(items.map((i) => i.menuItemId))];
   const menuItems = await tx.menuItem.findMany({
     where: { id: { in: ids }, active: true, archived: false },
@@ -127,6 +129,9 @@ async function priceLines(tx: Tx, items: LineInput[], settings: AppSettings) {
   if (menuItems.length !== ids.length) {
     throw new ApiError(409, "One or more items are no longer available. Refresh the menu.");
   }
+  const overrides = await branchOverrides(branchId, ids, tx);
+  const off = menuItems.find((m) => !availableIn(overrides.get(m.id)));
+  if (off) throw new ApiError(409, `${off.name} is not available in this branch. Refresh the menu.`);
   const byId = new Map(menuItems.map((m) => [m.id, m]));
   const stock = new Map(
     menuItems
@@ -138,10 +143,12 @@ async function priceLines(tx: Tx, items: LineInput[], settings: AppSettings) {
       .map((s) => [s.id, s]),
   );
   const lossOf = (id: string) => Number(stock.get(id)?.trimLossPercent ?? 0);
-  const costOf = (id: string) => Number(stock.get(id)?.unitCost ?? 0);
+  // Food cost is the branch's own average cost of each ingredient.
+  const costs = await branchCosts(tx, branchId, [...stock.keys()]);
+  const costOf = (id: string) => costs.get(id) ?? 0;
   // In MANUAL mode recipes still price COGS, but stock only moves through manual usage entries.
   const deductOnSale = settings.stockDeductionMode !== "MANUAL";
-  const specials = await runningSpecials(tx, settings.timezone);
+  const specials = await runningSpecials(tx, settings.timezone, branchId);
 
   const lines: PricedLine[] = items.map((line) => {
     const menuItem = byId.get(line.menuItemId)!;
@@ -165,7 +172,9 @@ async function priceLines(tx: Tx, items: LineInput[], settings: AppSettings) {
     );
     const unit = unitNeeds(recipe, defs, lossOf);
     // Specials change the dish's own price; options and set meal upgrades keep theirs.
-    const base = priceNow({ id: menuItem.id, categoryId: menuItem.categoryId, price: Number(menuItem.price) }, specials);
+    // The branch's own price replaces the menu price; a special then applies to it.
+    const listPrice = priceIn(Number(menuItem.price), overrides.get(menuItem.id));
+    const base = priceNow({ id: menuItem.id, categoryId: menuItem.categoryId, price: listPrice }, specials);
     const unitPrice = round2(base.price + defs.reduce((s, d) => s + d.price, 0) + picksExtra(picks));
     if (line.unitPrice !== undefined && Math.abs(line.unitPrice - unitPrice) > 0.005) {
       throw new ApiError(
@@ -193,7 +202,7 @@ async function priceLines(tx: Tx, items: LineInput[], settings: AppSettings) {
       cogs: round2(unitCogs * line.quantity),
       note: line.note || null,
       specialName: base.special?.name ?? null,
-      regularPrice: base.special ? Number(menuItem.price) : null,
+      regularPrice: base.special ? listPrice : null,
       modifiers: chosen.map((m) => ({ modifierId: m.id, name: m.name, kind: m.kind, price: m.price })),
       components: picks.map((p, i) => ({
         menuItemId: p.option.menuItemId,
@@ -255,23 +264,23 @@ function pickDishes(item: ComboSource, choices: { slotId: string; menuItemId: st
 }
 
 /** Takes the lines' stock out, locking rows in one stable order so concurrent sales cannot deadlock. */
-async function deductLines(tx: Tx, lines: PricedLine[], settings: AppSettings) {
+async function deductLines(tx: Tx, lines: PricedLine[], settings: AppSettings, branchId: string) {
   const total = new Map<string, number>();
   for (const l of lines) addNeeds(total, l.needs);
   const ordered = [...roundNeeds(total)].filter(([, q]) => q > 0).sort(([a], [b]) => a.localeCompare(b));
   for (const [inventoryItemId, qty] of ordered) {
-    await deductStock(tx, inventoryItemId, qty, settings.allowNegativeStock);
+    await deductStock(tx, branchId, inventoryItemId, qty, settings.allowNegativeStock);
   }
 }
 
 /** Writes one kitchen round of lines, with a SALE movement per line and ingredient. */
 async function writeRound(
   tx: Tx,
-  order: { id: string; orderNumber: number },
+  order: { id: string; orderNumber: number; branchId: string },
   round: number,
   lines: PricedLine[],
   costOf: (id: string) => number,
-  userId: string,
+  userId: string | null,
 ) {
   const movements: Prisma.StockMovementCreateManyInput[] = [];
   for (const { needs, modifiers, components, ...line } of lines) {
@@ -287,6 +296,7 @@ async function writeRound(
     for (const [inventoryItemId, qty] of needs) {
       if (!(qty > 0)) continue;
       movements.push({
+        branchId: order.branchId,
         inventoryItemId,
         type: "SALE",
         quantity: -qty,
@@ -302,7 +312,7 @@ async function writeRound(
 }
 
 async function lockOrder(tx: Tx, orderId: string) {
-  await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${orderId} FOR UPDATE`;
+  await lockRow(tx, "Order", orderId);
   const order = await tx.order.findUnique({ where: { id: orderId } });
   if (!order) throw new ApiError(404, "Order not found");
   return order;
@@ -316,19 +326,21 @@ async function requireOpen(tx: Tx, orderId: string) {
   return order;
 }
 
-/** Totals from the lines still on the order (cancelled lines do not count). */
+/** Totals from the lines still on the order (cancelled lines do not count), plus any delivery fee. */
 async function liveTotals(tx: Tx, orderId: string, taxRate: number, discount: DiscountInput = null, tip = 0) {
-  const items = await tx.orderItem.findMany({
-    where: { orderId, voidedAt: null },
-    select: { unitPrice: true, quantity: true },
-  });
+  const [items, order] = await Promise.all([
+    tx.orderItem.findMany({ where: { orderId, voidedAt: null }, select: { unitPrice: true, quantity: true } }),
+    tx.order.findUnique({ where: { id: orderId }, select: { deliveryFee: true } }),
+  ]);
   const totals = computeTotals({
     lines: items.map((i) => ({ unitPrice: Number(i.unitPrice), quantity: i.quantity })),
     discount,
     taxRate,
     tip,
   });
-  return { totals, count: items.length };
+  // The delivery fee is charged on top: not a sale of food, so it is outside net sales and tax.
+  const fee = Number(order?.deliveryFee ?? 0);
+  return { totals: fee ? { ...totals, total: round2(totals.total + fee) } : totals, count: items.length };
 }
 
 const KITCHEN_ORDER: KitchenStatus[] = ["NEW", "PREPARING", "READY", "SERVED"];
@@ -342,13 +354,13 @@ export async function syncKitchenStatus(tx: Tx, orderId: string) {
   await tx.order.update({ where: { id: orderId }, data: { kitchenStatus: least } });
 }
 
-async function resolveTable(tx: Tx, input: CreateOrderInput) {
+async function resolveTable(tx: Tx, input: CreateOrderInput, branchId: string) {
   if (!input.tableId) return null;
   if (input.orderType !== "DINE_IN") throw new ApiError(400, "Only dine-in orders can be seated at a table");
   // Lock the table so two tills cannot open a tab on it at the same moment.
-  await tx.$queryRaw`SELECT id FROM "DiningTable" WHERE id = ${input.tableId} FOR UPDATE`;
+  await lockRow(tx, "DiningTable", input.tableId);
   const table = await tx.diningTable.findUnique({ where: { id: input.tableId } });
-  if (!table || !table.active) throw new ApiError(409, "That table no longer exists. Refresh the page.");
+  if (!table || !table.active || table.branchId !== branchId) throw new ApiError(409, "That table no longer exists. Refresh the page.");
   if (input.open) {
     const busy = await tx.order.findFirst({ where: { tableId: table.id, status: "OPEN" }, select: { orderNumber: true } });
     if (busy) throw new ApiError(409, `${table.name} already has an open tab (#${busy.orderNumber})`);
@@ -363,12 +375,13 @@ export async function createOrder(input: CreateOrderInput, userId: string, setti
   if (!input.open && input.payments.length === 0 && !input.redeemPoints) throw new ApiError(400, "Add a payment");
   if (input.open && input.redeemPoints) throw new ApiError(400, "Points are used when the tab is paid");
 
+  const branchId = await currentBranchId();
   return prisma.$transaction(async (tx) => {
     // Payments land on the cashier's open cash drawer shift.
-    const shiftId = input.open ? null : await shiftForPayment(tx, userId, settings.requireShift);
-    const table = await resolveTable(tx, input);
+    const shiftId = input.open ? null : await shiftForPayment(tx, userId, settings.requireShift, branchId);
+    const table = await resolveTable(tx, input, branchId);
     const customerId = await requireCustomer(tx, input.customerId);
-    const { lines, costOf } = await priceLines(tx, input.items, settings);
+    const { lines, costOf } = await priceLines(tx, input.items, settings, branchId);
 
     // A tab is billed later, so discounts and tips are only applied when it is paid.
     const discount = input.open ? null : (input.discount ?? null);
@@ -388,16 +401,19 @@ export async function createOrder(input: CreateOrderInput, userId: string, setti
     if (settlement?.tenderShort) throw new ApiError(400, "Cash tendered is less than the cash amount due");
 
     // Deduct stock before taking the order-number lock so failing sales never queue on it.
-    await deductLines(tx, lines, settings);
+    await deductLines(tx, lines, settings, branchId);
 
+    // Order numbers run per branch.
+    const counterId = `${branchId}:orderNumber`;
     const counter = await tx.counter.upsert({
-      where: { id: "orderNumber" },
+      where: { id: counterId },
       update: { value: { increment: 1 } },
-      create: { id: "orderNumber", value: 1001 },
+      create: { id: counterId, value: 1001 },
     });
 
     const order = await tx.order.create({
       data: {
+        branchId,
         orderNumber: counter.value,
         status: input.open ? "OPEN" : "COMPLETED",
         paidAt: input.open ? null : new Date(),
@@ -458,9 +474,16 @@ export async function addItems(orderId: string, input: z.infer<typeof addItemsSc
   }, TX_OPTIONS);
 }
 
-async function addRound(tx: Tx, order: { id: string; orderNumber: number }, items: LineInput[], userId: string, settings: AppSettings) {
-  const { lines, costOf } = await priceLines(tx, items, settings);
-  await deductLines(tx, lines, settings);
+async function addRound(
+  tx: Tx,
+  order: { id: string; orderNumber: number; branchId: string },
+  items: LineInput[],
+  userId: string,
+  settings: AppSettings,
+) {
+  // A tab's later rounds are made and costed in the branch the tab was opened in.
+  const { lines, costOf } = await priceLines(tx, items, settings, order.branchId);
+  await deductLines(tx, lines, settings, order.branchId);
   const last = await tx.orderItem.aggregate({ where: { orderId: order.id }, _max: { round: true } });
   await writeRound(tx, order, (last._max.round ?? 0) + 1, lines, costOf, userId);
 }
@@ -472,7 +495,7 @@ export async function payOrder(orderId: string, input: z.infer<typeof payOrderSc
   }
   return prisma.$transaction(async (tx) => {
     const order = await requireOpen(tx, orderId);
-    const shiftId = await shiftForPayment(tx, userId, settings.requireShift);
+    const shiftId = await shiftForPayment(tx, userId, settings.requireShift, order.branchId);
     const customerId = (await requireCustomer(tx, input.customerId)) ?? order.customerId;
     const rules = loyaltyRules(settings);
     if (input.payments.length === 0 && !input.redeemPoints) throw new ApiError(400, "Add a payment");
@@ -551,12 +574,13 @@ export async function voidItem(
     if (input.restock) {
       const taken = await tx.stockMovement.findMany({ where: { orderItemId: itemId, type: "SALE" } });
       for (const m of [...taken].sort((a, b) => a.inventoryItemId.localeCompare(b.inventoryItemId))) {
-        await tx.inventoryItem.update({ where: { id: m.inventoryItemId }, data: { quantity: { increment: -Number(m.quantity) } } });
+        await changeStock(tx, m.branchId, m.inventoryItemId, -Number(m.quantity));
       }
       if (taken.length) {
         restocked = true;
         await tx.stockMovement.createMany({
           data: taken.map((m) => ({
+            branchId: m.branchId,
             inventoryItemId: m.inventoryItemId,
             type: "VOID_RETURN" as const,
             quantity: -Number(m.quantity),
@@ -623,10 +647,7 @@ export async function voidOrder(orderId: string, input: z.infer<typeof voidOrder
         where: { orderId, type: "SALE", OR: [{ orderItemId: null }, { orderItem: { voidedAt: null } }] },
       });
       for (const m of [...sales].sort((a, b) => a.inventoryItemId.localeCompare(b.inventoryItemId))) {
-        await tx.inventoryItem.update({
-          where: { id: m.inventoryItemId },
-          data: { quantity: { increment: -Number(m.quantity) } },
-        });
+        await changeStock(tx, m.branchId, m.inventoryItemId, -Number(m.quantity));
       }
       // Nothing was deducted for this sale (manual counting, or no recipes), so nothing comes back.
       if (sales.length) {
@@ -634,6 +655,7 @@ export async function voidOrder(orderId: string, input: z.infer<typeof voidOrder
         order = await tx.order.update({ where: { id: orderId }, data: { restocked } });
         await tx.stockMovement.createMany({
           data: sales.map((m) => ({
+            branchId: m.branchId,
             inventoryItemId: m.inventoryItemId,
             type: "VOID_RETURN" as const,
             quantity: -Number(m.quantity),
@@ -658,5 +680,110 @@ export async function voidOrder(orderId: string, input: z.infer<typeof voidOrder
       tx,
     );
     return order;
+  }, TX_OPTIONS);
+}
+
+// ---------- Storefront (online) orders ----------
+
+export const onlineOrderSchema = z
+  .object({
+    branchId: z.string().min(1),
+    orderType: z.enum(["TAKEAWAY", "DELIVERY"]),
+    name: z.string().trim().min(1, "Enter your name").max(80),
+    phone: z
+      .string()
+      .trim()
+      .max(20)
+      .refine((v) => phoneKey(v).length >= 10, "Enter a valid mobile number"),
+    address: z.string().trim().max(300).optional(),
+    note: z.string().trim().max(500).optional(),
+    items: z.array(lineSchema.omit({ choices: true })).min(1, "Your basket is empty").max(50),
+  })
+  .refine((v) => v.orderType !== "DELIVERY" || (v.address?.length ?? 0) >= 5, { message: "Enter the delivery address", path: ["address"] });
+
+export type OnlineOrderInput = z.infer<typeof onlineOrderSchema>;
+
+/**
+ * A guest's order from the storefront. It waits, unpaid, until staff accept it (then it reaches the
+ * kitchen) or reject it (voided and restocked). Payment is cash on delivery or at pickup, taken in the POS.
+ */
+export async function createOnlineOrder(input: OnlineOrderInput, settings: AppSettings) {
+  return prisma.$transaction(async (tx) => {
+    const branch = await tx.branch.findUnique({ where: { id: input.branchId }, select: { id: true, active: true, acceptsOnline: true } });
+    if (!branch?.active || !branch.acceptsOnline) throw new ApiError(409, "This branch is not taking online orders right now");
+    const ids = [...new Set(input.items.map((i) => i.menuItemId))];
+    if (await tx.comboSlot.count({ where: { comboId: { in: ids } } })) {
+      throw new ApiError(409, "Set meals cannot be ordered online yet. Remove them from the basket.");
+    }
+    const { lines, costOf } = await priceLines(
+      tx,
+      input.items.map((i) => ({ ...i, choices: [] })),
+      settings,
+      branch.id,
+    );
+    const totals = computeTotals({ lines, discount: null, taxRate: settings.taxRate, tip: 0 });
+    if (totals.subtotal < settings.storefront.minOrder) {
+      throw new ApiError(400, `The minimum order is ${settings.storefront.minOrder.toFixed(2)}`);
+    }
+    const deliveryFee = input.orderType === "DELIVERY" ? settings.storefront.deliveryFee : 0;
+
+    // The guest becomes (or is matched to) a customer by phone number, for loyalty and repeat orders.
+    const key = phoneKey(input.phone);
+    const existing = await tx.customer.findFirst({ where: { phoneKey: key }, select: { id: true, name: true, address: true } });
+    const customer = existing
+      ? await tx.customer.update({
+          where: { id: existing.id },
+          data: { name: existing.name ?? input.name, address: input.address || existing.address },
+          select: { id: true },
+        })
+      : await tx.customer.create({ data: { name: input.name, phone: input.phone, phoneKey: key, address: input.address || null }, select: { id: true } });
+
+    await deductLines(tx, lines, settings, branch.id);
+    const counterId = `${branch.id}:orderNumber`;
+    const counter = await tx.counter.upsert({
+      where: { id: counterId },
+      update: { value: { increment: 1 } },
+      create: { id: counterId, value: 1001 },
+    });
+    const order = await tx.order.create({
+      data: {
+        branchId: branch.id,
+        orderNumber: counter.value,
+        status: "OPEN",
+        source: "STOREFRONT",
+        publicToken: randomBytes(18).toString("base64url"),
+        orderType: input.orderType,
+        customerId: customer.id,
+        contactName: input.name,
+        contactPhone: input.phone,
+        deliveryAddress: input.orderType === "DELIVERY" ? input.address! : null,
+        deliveryFee,
+        note: input.note || null,
+        subtotal: totals.subtotal,
+        discount: 0,
+        tax: totals.tax,
+        tip: 0,
+        total: round2(totals.total + deliveryFee),
+        createdById: null,
+      },
+    });
+    await writeRound(tx, order, 1, lines, costOf, null);
+    return order;
+  }, TX_OPTIONS);
+}
+
+/** Staff accept an online order: it now shows on the kitchen display. */
+export async function acceptOnlineOrder(orderId: string, userId: string) {
+  return prisma.$transaction(async (tx) => {
+    const order = await lockOrder(tx, orderId);
+    if (order.source !== "STOREFRONT") throw new ApiError(400, "Not an online order");
+    if (order.status !== "OPEN") throw new ApiError(409, "This order was already cancelled or paid");
+    if (order.acceptedAt) return order;
+    const accepted = await tx.order.update({ where: { id: orderId }, data: { acceptedAt: new Date() } });
+    await audit(
+      { userId, action: "order.accept", entity: "Order", entityId: orderId, branchId: order.branchId, summary: `Accepted online order #${order.orderNumber}` },
+      tx,
+    );
+    return accepted;
   }, TX_OPTIONS);
 }

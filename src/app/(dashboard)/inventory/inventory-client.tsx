@@ -763,6 +763,8 @@ const MOVEMENT_TONE: Record<string, Tone> = {
   COUNT: "info",
   PREP_IN: "good",
   PREP_OUT: "accent",
+  TRANSFER_IN: "good",
+  TRANSFER_OUT: "warn",
 };
 
 const MOVEMENT_LABEL: Record<string, string> = {
@@ -770,6 +772,8 @@ const MOVEMENT_LABEL: Record<string, string> = {
   COUNT: "Stock count",
   PREP_IN: "Prep made",
   PREP_OUT: "Used in prep",
+  TRANSFER_IN: "Transfer in",
+  TRANSFER_OUT: "Transfer out",
 };
 
 function HistoryModal({ item, onClose }: { item: Item; onClose: () => void }) {

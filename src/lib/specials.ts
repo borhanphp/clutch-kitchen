@@ -1,11 +1,10 @@
 import { z } from "zod";
 import type { Prisma } from "@prisma/client";
-import { prisma } from "@/lib/prisma";
+import { prisma, type Db, type Tx } from "@/lib/prisma";
 import { ApiError } from "@/lib/api";
 import { isYmd, ymdToDateColumn } from "@/lib/dates";
 import { HHMM, activeRules, clockIn, type PriceRuleDef } from "@/lib/price-rules";
 
-type Db = Prisma.TransactionClient | typeof prisma;
 
 const ymd = z
   .string()
@@ -25,6 +24,8 @@ export const priceRuleSchema = z
     type: z.enum(["PERCENT", "FIXED_PRICE"]),
     percentOff: z.number().gt(0, "Enter how much off").max(100, "Discount cannot exceed 100%").nullable().optional(),
     allItems: z.boolean().default(false),
+    // Null runs in every branch.
+    branchId: z.string().min(1).nullable().default(null),
     categoryIds: z.array(z.string().min(1)).max(100).default([]),
     items: z
       .array(z.object({ menuItemId: z.string().min(1), price: z.number().nonnegative().max(1_000_000).nullable().optional() }))
@@ -65,23 +66,33 @@ export function toDef(r: RuleRow): PriceRuleDef {
   };
 }
 
-/** Every special that is switched on (running now or not). */
-export async function enabledSpecials(db: Db = prisma) {
-  const rows = await db.priceRule.findMany({ where: { active: true }, include, orderBy: { createdAt: "asc" } });
+/** Every special switched on in this branch (running now or not): the branch's own and the organization-wide ones. */
+export async function enabledSpecials(branchId: string, db: Db = prisma) {
+  const rows = await db.priceRule.findMany({
+    where: { active: true, OR: [{ branchId: null }, { branchId }] },
+    include,
+    orderBy: { createdAt: "asc" },
+  });
   return rows.map(toDef);
 }
 
-/** Specials running at this moment on the restaurant's clock. */
-export async function runningSpecials(db: Db, timeZone: string, at = new Date()) {
-  return activeRules(await enabledSpecials(db), clockIn(timeZone, at));
+/** Specials running in this branch at this moment on the restaurant's clock. */
+export async function runningSpecials(db: Db, timeZone: string, branchId: string, at = new Date()) {
+  return activeRules(await enabledSpecials(branchId, db), clockIn(timeZone, at));
 }
 
 export async function listSpecials() {
-  const rows = await prisma.priceRule.findMany({ include, orderBy: [{ active: "desc" }, { createdAt: "asc" }] });
-  return rows.map((r) => ({ ...toDef(r), active: r.active }));
+  const rows = await prisma.priceRule.findMany({
+    include: { ...include, branch: { select: { id: true, name: true } } },
+    orderBy: [{ active: "desc" }, { createdAt: "asc" }],
+  });
+  return rows.map((r) => ({ ...toDef(r), active: r.active, branchId: r.branchId, branchName: r.branch?.name ?? null }));
 }
 
-async function checkTargets(tx: Prisma.TransactionClient, input: PriceRuleInput) {
+async function checkTargets(tx: Tx, input: PriceRuleInput) {
+  if (input.branchId && !(await tx.branch.count({ where: { id: input.branchId } }))) {
+    throw new ApiError(400, "That branch no longer exists. Refresh the page.");
+  }
   const itemIds = [...new Set(input.items.map((i) => i.menuItemId))];
   if (itemIds.length !== input.items.length) throw new ApiError(400, "Each item can only be listed once");
   const categoryIds = [...new Set(input.categoryIds)];
@@ -107,6 +118,7 @@ function ruleData(input: PriceRuleInput) {
     type: input.type,
     percentOff: percent ? (input.percentOff ?? null) : null,
     allItems: percent && input.allItems,
+    branchId: input.branchId ?? null,
     targets: {
       create: [
         ...(percent && !input.allItems ? [...new Set(input.categoryIds)].map((categoryId) => ({ categoryId })) : []),
@@ -118,7 +130,7 @@ function ruleData(input: PriceRuleInput) {
   };
 }
 
-export async function saveSpecial(tx: Prisma.TransactionClient, id: string | null, input: PriceRuleInput) {
+export async function saveSpecial(tx: Tx, id: string | null, input: PriceRuleInput) {
   await checkTargets(tx, input);
   if (!id) return tx.priceRule.create({ data: ruleData(input) });
   const exists = await tx.priceRule.findUnique({ where: { id }, select: { id: true } });

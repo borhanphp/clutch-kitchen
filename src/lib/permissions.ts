@@ -17,7 +17,11 @@ export type Capability =
   | "reports:today"
   | "staff"
   | "settings"
-  | "audit";
+  | "audit"
+  // Owner only: add and edit branches, see the bill, manage domains.
+  | "branches"
+  | "billing"
+  | "domains";
 
 const MANAGER_CAPS: Capability[] = [
   "pos",
@@ -38,7 +42,7 @@ const MANAGER_CAPS: Capability[] = [
 ];
 
 const roleCapabilities: Record<Role, Capability[]> = {
-  OWNER: [...MANAGER_CAPS, "settings", "audit"],
+  OWNER: [...MANAGER_CAPS, "settings", "audit", "branches", "billing", "domains"],
   MANAGER: MANAGER_CAPS,
   CASHIER: ["pos", "orders:view", "kitchen", "menu:view", "inventory:view", "inventory:usage", "reports:today"],
 };

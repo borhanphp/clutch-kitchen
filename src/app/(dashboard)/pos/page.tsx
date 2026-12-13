@@ -1,12 +1,15 @@
 import { requireCapability } from "@/lib/session";
 import { getMyShift } from "@/lib/shifts";
 import { prisma } from "@/lib/prisma";
+import { currentBranchId } from "@/lib/branch";
+import { flattenStock, withStock } from "@/lib/inventory";
 import { getSettings } from "@/lib/settings";
 import { getFloor, getOpenTabs } from "@/lib/tables";
 import { PosClient } from "./pos-client";
 import { titled } from "@/lib/i18n-server";
 import { comboSellable, type ComboSlotDef } from "@/lib/combo-math";
 import { enabledSpecials } from "@/lib/specials";
+import { availableIn, branchOverrides, priceIn } from "@/lib/branch-menu";
 
 export const generateMetadata = titled("Point of sale");
 
@@ -15,12 +18,14 @@ export const dynamic = "force-dynamic";
 export default async function PosPage({ searchParams }: { searchParams: Promise<{ order?: string; table?: string }> }) {
   const session = await requireCapability("pos");
   const sp = await searchParams;
-  const [settings, tables, openTabs, shift, specials] = await Promise.all([
+  const branchId = await currentBranchId();
+  const [settings, tables, openTabs, shift, specials, overrides] = await Promise.all([
     getSettings(),
     getFloor(),
     getOpenTabs(),
     getMyShift(session.user.id),
-    enabledSpecials(),
+    enabledSpecials(branchId),
+    branchOverrides(branchId),
   ]);
   const categories = await prisma.category.findMany({
     orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
@@ -83,7 +88,7 @@ export default async function PosPage({ searchParams }: { searchParams: Promise<
         menuItemId: o.menuItemId,
         name: o.menuItem.name,
         extraPrice: Number(o.extraPrice),
-        available: o.menuItem.active && !o.menuItem.archived,
+        available: o.menuItem.active && !o.menuItem.archived && availableIn(overrides.get(o.menuItemId)),
       })),
     }));
   const dishRecipes = Object.fromEntries(
@@ -113,10 +118,12 @@ export default async function PosPage({ searchParams }: { searchParams: Promise<
   ];
   const stock =
     settings.stockDeductionMode === "POS" && stockIds.length
-      ? await prisma.inventoryItem.findMany({
-          where: { id: { in: stockIds } },
-          select: { id: true, quantity: true, trimLossPercent: true },
-        })
+      ? (
+          await prisma.inventoryItem.findMany({
+            where: { id: { in: stockIds } },
+            select: { id: true, trimLossPercent: true, ...withStock(branchId) },
+          })
+        ).map(flattenStock)
       : null;
 
   return (
@@ -142,7 +149,7 @@ export default async function PosPage({ searchParams }: { searchParams: Promise<
       dishRecipes={dishRecipes}
       specials={specials}
       categories={categories
-        .map((c) => ({ ...c, items: c.items.filter((i) => comboSellable(slotsOf(i))) }))
+        .map((c) => ({ ...c, items: c.items.filter((i) => availableIn(overrides.get(i.id)) && comboSellable(slotsOf(i))) }))
         .filter((c) => c.items.length > 0)
         .map((c) => ({
           id: c.id,
@@ -153,7 +160,7 @@ export default async function PosPage({ searchParams }: { searchParams: Promise<
             id: i.id,
             name: i.name,
             description: i.description,
-            price: Number(i.price),
+            price: priceIn(Number(i.price), overrides.get(i.id)),
             recipe: i.recipes.map((r) => ({ inventoryItemId: r.inventoryItemId, quantityUsed: Number(r.quantityUsed) })),
             modifiers: i.modifiers.map((m) => ({
               id: m.id,

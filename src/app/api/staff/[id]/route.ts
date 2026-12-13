@@ -5,13 +5,16 @@ import { prisma } from "@/lib/prisma";
 import { ApiError, parseBody, route } from "@/lib/api";
 import { audit } from "@/lib/audit";
 import { canManageUser } from "@/lib/permissions";
-import { assertOwnerRemains, PASSWORD_MIN, userSelect } from "@/lib/staff";
+import { assertOwnerRemains, branchIdsSchema, PASSWORD_MIN, setUserBranches, userSelect } from "@/lib/staff";
 import { forgetUser } from "@/lib/user-cache";
+import { currentBranchId } from "@/lib/branch";
+import { hasLogin, loginColumns, loginFieldsSchema } from "@/lib/login-id";
 
-const schema = z.object({
+const schema = loginFieldsSchema.extend({
   name: z.string().trim().min(1).max(80).optional(),
   role: z.nativeEnum(Role).optional(),
   active: z.boolean().optional(),
+  branchIds: branchIdsSchema.optional(),
   password: z
     .string()
     .min(PASSWORD_MIN, `Password must be at least ${PASSWORD_MIN} characters`)
@@ -44,9 +47,31 @@ export const PATCH = route<{ id: string }>("staff", async ({ req, params, sessio
       ((body.role && body.role !== "OWNER") || body.active === false);
     if (losingOwner) await assertOwnerRemains(tx, target.id);
 
+    const login = loginColumns(body);
+    const merged = {
+      email: login.email === undefined ? target.email : login.email,
+      phone: login.phone === undefined ? target.phone : login.phone,
+      username: login.username === undefined ? target.username : login.username,
+    };
+    if (!hasLogin(merged)) throw new ApiError(400, "Keep at least one of email, mobile number or username");
+
+    const role = body.role ?? target.role;
+    let branchesChanged = false;
+    if (body.branchIds && role !== "OWNER") {
+      if (self) throw new ApiError(403, "You cannot change your own branches");
+      const r = await setUserBranches(tx, target.id, body.branchIds, actor);
+      branchesChanged = r.added + r.removed > 0;
+    } else if (role !== "OWNER" && target.role === "OWNER") {
+      // A former owner keeps working somewhere: the branch the change was made from.
+      if (!(await tx.userBranch.count({ where: { userId: target.id } }))) {
+        await setUserBranches(tx, target.id, [await currentBranchId()], actor);
+      }
+    }
+
     const user = await tx.user.update({
       where: { id: target.id },
       data: {
+        ...login,
         name: body.name,
         role: body.role,
         active: body.active,
@@ -62,7 +87,11 @@ export const PATCH = route<{ id: string }>("staff", async ({ req, params, sessio
       changes.push(body.active ? "reactivated" : "deactivated");
     }
     if (body.password) changes.push("password reset");
+    if (branchesChanged) changes.push("branches changed");
     if (body.name && body.name !== target.name) changes.push(`renamed from ${target.name}`);
+    if (merged.email !== target.email || merged.phone !== target.phone || merged.username !== target.username) {
+      changes.push("sign-in details changed");
+    }
 
     await audit(
       {

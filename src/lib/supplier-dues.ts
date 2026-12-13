@@ -1,13 +1,13 @@
 import { z } from "zod";
-import { SupplierPaymentMethod, type Prisma } from "@prisma/client";
-import { prisma } from "@/lib/prisma";
+import { SupplierPaymentMethod } from "@prisma/client";
+import { prisma, type Tx } from "@/lib/prisma";
+import { currentBranchId } from "@/lib/branch";
 import { ApiError } from "@/lib/api";
 import { audit } from "@/lib/audit";
 import { round2 } from "@/lib/pricing";
 import { todayYmd, ymdInZone, ymdToDateColumn } from "@/lib/dates";
 import { getSettings } from "@/lib/settings";
 
-type Tx = Prisma.TransactionClient;
 const TX_OPTIONS = { timeout: 20_000, maxWait: 10_000 };
 const DAY = 86_400_000;
 
@@ -37,16 +37,19 @@ export const deliveryPaymentSchema = z.object({
 });
 
 /** The cashier's open shift, locked so its closing count waits for this cash to be recorded. */
-async function lockTill(tx: Tx, userId: string) {
+async function lockTill(tx: Tx, userId: string, branchId: string) {
+  // Branch ids are unique across organizations, so the branch filter also keeps this to one tenant.
   const rows = await tx.$queryRaw<{ id: string }[]>`
-    SELECT "id" FROM "Shift" WHERE "openedById" = ${userId} AND "closedAt" IS NULL LIMIT 1 FOR SHARE`;
+    SELECT "id" FROM "Shift"
+    WHERE "openedById" = ${userId} AND "branchId" = ${branchId} AND "closedAt" IS NULL
+    LIMIT 1 FOR SHARE`;
   if (!rows[0]) throw new ApiError(409, "Open a shift to pay from the till, or untick it");
   return rows[0].id;
 }
 
 /** Records cash leaving the till for a supplier as a pay-out on the cashier's shift. */
-export async function payOutFromTill(tx: Tx, userId: string, amount: number, reason: string) {
-  const shiftId = await lockTill(tx, userId);
+export async function payOutFromTill(tx: Tx, userId: string, branchId: string, amount: number, reason: string) {
+  const shiftId = await lockTill(tx, userId, branchId);
   return tx.cashMovement.create({ data: { shiftId, userId, type: "PAY_OUT", amount: round2(amount), reason: reason.slice(0, 200) } });
 }
 
@@ -121,13 +124,15 @@ export async function supplierDues(ids?: string[]): Promise<Map<string, Supplier
 }
 
 export async function recordSupplierPayment(supplierId: string, input: z.infer<typeof supplierPaymentSchema>, userId: string) {
+  const branchId = await currentBranchId();
   return prisma.$transaction(async (tx) => {
     const supplier = await tx.supplier.findUnique({ where: { id: supplierId }, select: { name: true } });
     if (!supplier) throw new ApiError(404, "Supplier not found");
     if (input.fromTill && input.method !== "CASH") throw new ApiError(400, "Only cash can come from the till");
-    const movement = input.fromTill ? await payOutFromTill(tx, userId, input.amount, `Paid ${supplier.name}`) : null;
+    const movement = input.fromTill ? await payOutFromTill(tx, userId, branchId, input.amount, `Paid ${supplier.name}`) : null;
     const payment = await tx.supplierPayment.create({
       data: {
+        branchId,
         supplierId,
         amount: round2(input.amount),
         method: input.method,

@@ -23,13 +23,17 @@ import {
 import { api } from "@/lib/client-api";
 import { cn, enumLabel } from "@/lib/format";
 import { useT } from "@/components/i18n-provider";
+import { loginLabel } from "@/lib/login-id";
 
 type User = {
   id: string;
-  email: string;
+  email: string | null;
+  phone: string | null;
+  username: string | null;
   name: string;
   role: Role;
   active: boolean;
+  branchIds: string[];
   orders: number;
   createdAt: string;
 };
@@ -44,8 +48,13 @@ const PASSWORD_MIN = 8;
 export function StaffClient({ users, currentUserId, assignable }: { users: User[]; currentUserId: string; assignable: Role[] }) {
   const router = useRouter();
   const toast = useToast();
-  const { fmt } = useApp();
+  const { fmt, branches } = useApp();
   const t = useT();
+  const multiBranch = branches.length > 1;
+  const branchNames = (u: User) =>
+    u.role === "OWNER"
+      ? t("All branches")
+      : branches.filter((b) => u.branchIds.includes(b.id)).map((b) => b.name).join(", ") || "—";
   const [editing, setEditing] = useState<User | "new" | null>(null);
   const [resetting, setResetting] = useState<User | null>(null);
   const [confirm, setConfirm] = useState<{ title: string; body: string; label: string; run: () => Promise<void> } | null>(null);
@@ -87,6 +96,7 @@ export function StaffClient({ users, currentUserId, assignable }: { users: User[
           <tr className={theadRow}>
             <th className={th}>{t("Name")}</th>
             <th className={th}>{t("Role")}</th>
+            {multiBranch ? <th className={th}>{t("Branches")}</th> : null}
             <th className={th}>{t("Status")}</th>
             <th className={th}>{t("Joined")}</th>
             <th className={th} />
@@ -103,13 +113,14 @@ export function StaffClient({ users, currentUserId, assignable }: { users: User[
                     {u.name}
                     {self ? <Badge tone="accent">{t("You")}</Badge> : null}
                   </p>
-                  <p className="text-[12.5px] text-muted">{u.email}</p>
+                  <p className="text-[12.5px] text-muted">{loginLabel(u)}</p>
                 </td>
                 <td className={td}>
                   <Badge tone={u.role === "OWNER" ? "info" : "neutral"} icon={u.role === "OWNER" ? ShieldCheck : undefined}>
                     {t(enumLabel(u.role))}
                   </Badge>
                 </td>
+                {multiBranch ? <td className={`${td} text-[13px] text-ink-2`}>{branchNames(u)}</td> : null}
                 <td className={td}>{u.active ? <Badge tone="good">{t("Active")}</Badge> : <Badge tone="bad">{t("Deactivated")}</Badge>}</td>
                 <td className={`${td} text-muted`}>{fmt.date(u.createdAt)}</td>
                 <td className={`${td} text-right`}>
@@ -198,9 +209,15 @@ export function StaffClient({ users, currentUserId, assignable }: { users: User[
 function UserModal({ user, assignable, onClose, onSaved }: { user: User | null; assignable: Role[]; onClose: () => void; onSaved: () => void }) {
   const toast = useToast();
   const t = useT();
+  const { branches, branch } = useApp();
+  const [branchIds, setBranchIds] = useState<string[]>(
+    user ? user.branchIds.filter((id) => branches.some((b) => b.id === id)) : branch ? [branch.id] : [],
+  );
   const [form, setForm] = useState({
     name: user?.name ?? "",
     email: user?.email ?? "",
+    phone: user?.phone ?? "",
+    username: user?.username ?? "",
     password: "",
     role: (user?.role ?? assignable[assignable.length - 1]) as Role,
   });
@@ -209,9 +226,20 @@ function UserModal({ user, assignable, onClose, onSaved }: { user: User | null; 
   async function save(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
+    if (!form.email.trim() && !form.phone.trim() && !form.username.trim()) {
+      setBusy(false);
+      return toast.error(t("Give an email, mobile number or username to sign in with"));
+    }
+    const pickBranches = form.role !== "OWNER" && branches.length > 1;
+    if (pickBranches && !branchIds.length) {
+      setBusy(false);
+      return toast.error(t("Give access to at least one branch"));
+    }
+    const login = { email: form.email, phone: form.phone, username: form.username };
+    const withBranches = pickBranches ? { branchIds } : {};
     const res = user
-      ? await api(`/api/staff/${user.id}`, { method: "PATCH", body: { name: form.name, role: form.role } })
-      : await api("/api/staff", { body: form });
+      ? await api(`/api/staff/${user.id}`, { method: "PATCH", body: { name: form.name, role: form.role, ...login, ...withBranches } })
+      : await api("/api/staff", { body: { ...form, ...withBranches } });
     setBusy(false);
     if (!res.ok) return toast.error(res.error);
     toast.success(user ? t("{name} updated", { name: form.name }) : t("Account created for {name}", { name: form.name }));
@@ -224,11 +252,18 @@ function UserModal({ user, assignable, onClose, onSaved }: { user: User | null; 
         <Field label={t("Full name")}>
           <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required maxLength={80} />
         </Field>
+        <p className="text-[12.5px] text-muted">{t("They can sign in with any one of these. Fill in at least one.")}</p>
+        <Field label={t("Mobile number")}>
+          <Input type="tel" inputMode="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} autoComplete="off" />
+        </Field>
+        <Field label={t("Email")}>
+          <Input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} autoComplete="off" />
+        </Field>
+        <Field label={t("Username")} hint={t("3–30 letters, digits, dots, dashes or underscores")}>
+          <Input value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} autoComplete="off" maxLength={30} />
+        </Field>
         {!user ? (
           <>
-            <Field label={t("Email")}>
-              <Input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required autoComplete="off" />
-            </Field>
             <Field label={t("Temporary password")} hint={t("At least {n} characters. Ask them to change it from My account.", { n: PASSWORD_MIN })}>
               <Input type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required minLength={PASSWORD_MIN} autoComplete="new-password" />
             </Field>
@@ -243,6 +278,26 @@ function UserModal({ user, assignable, onClose, onSaved }: { user: User | null; 
             ))}
           </Select>
         </Field>
+        {form.role !== "OWNER" && branches.length > 1 ? (
+          <fieldset>
+            <legend className="mb-1.5 block text-[13px] font-medium text-ink-2">{t("Branches they work in")}</legend>
+            <div className="grid gap-1.5 sm:grid-cols-2">
+              {branches.map((b) => (
+                <label key={b.id} className="flex items-center gap-2 rounded-lg border border-line px-2.5 py-1.5 text-[13px]">
+                  <input
+                    type="checkbox"
+                    checked={branchIds.includes(b.id)}
+                    onChange={(e) =>
+                      setBranchIds((ids) => (e.target.checked ? [...ids, b.id] : ids.filter((id) => id !== b.id)))
+                    }
+                  />
+                  {b.name}
+                  <span className="ml-auto text-[11.5px] text-faint">{b.code}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        ) : null}
         <div className="flex justify-end gap-2 pt-2">
           <Button type="button" variant="secondary" onClick={onClose}>
             {t("Cancel")}

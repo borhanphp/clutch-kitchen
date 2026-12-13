@@ -1,13 +1,12 @@
 import { z } from "zod";
 import type { Prisma } from "@prisma/client";
-import { prisma } from "@/lib/prisma";
+import { prisma, type Tx } from "@/lib/prisma";
 import { ApiError } from "@/lib/api";
 
 /** Phones are matched on their last 10 digits, so local and international forms find the same guest. */
-export function phoneKey(phone: string) {
-  const digits = phone.replace(/\D/g, "");
-  return digits.length > 10 ? digits.slice(-10) : digits;
-}
+// Guests and staff share one rule for matching phone numbers.
+export { phoneKey } from "@/lib/login-id";
+import { phoneKey } from "@/lib/login-id";
 
 const optionalText = (max: number) =>
   z
@@ -85,7 +84,7 @@ export async function searchCustomers(q: string, take = 8): Promise<CustomerSumm
 }
 
 /** Checks a customer picked at the till still exists. */
-export async function requireCustomer(tx: Prisma.TransactionClient, customerId: string | undefined | null) {
+export async function requireCustomer(tx: Tx, customerId: string | undefined | null) {
   if (!customerId) return null;
   const c = await tx.customer.findUnique({ where: { id: customerId }, select: { id: true } });
   if (!c) throw new ApiError(409, "That customer no longer exists. Pick them again.");

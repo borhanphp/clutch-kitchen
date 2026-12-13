@@ -4,6 +4,8 @@ import { parseBody, route } from "@/lib/api";
 import { audit } from "@/lib/audit";
 import { ymdToDateColumn } from "@/lib/dates";
 import { expenseSchema, expenseWhere } from "@/lib/expenses";
+import { branchView, canUseBranch, currentBranchId } from "@/lib/branch";
+import { ApiError } from "@/lib/api";
 
 export const GET = route("expenses", async ({ req }) => {
   const sp = req.nextUrl.searchParams;
@@ -15,6 +17,7 @@ export const GET = route("expenses", async ({ req }) => {
     to: sp.get("to"),
     q: sp.get("q"),
   });
+  Object.assign(where, (await branchView(sp.get("branch"))).where);
   const [expenses, total, sum] = await Promise.all([
     prisma.expense.findMany({
       where,
@@ -31,8 +34,11 @@ export const GET = route("expenses", async ({ req }) => {
 
 export const POST = route("expenses", async ({ req, session }) => {
   const body = await parseBody(req, expenseSchema);
+  const branchId = body.branchId === undefined ? await currentBranchId() : body.branchId;
+  if (!(await canUseBranch(branchId))) throw new ApiError(403, "You cannot record expenses for that branch");
   const expense = await prisma.expense.create({
     data: {
+      branchId,
       category: body.category,
       amount: body.amount,
       date: ymdToDateColumn(body.date),

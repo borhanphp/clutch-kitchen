@@ -1,9 +1,11 @@
 import "dotenv/config";
-import { PrismaClient, Role, PaymentMethod, ExpenseCategory, OrderType } from "@prisma/client";
+import { Prisma, Role, PaymentMethod, ExpenseCategory, OrderType } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { subDays, startOfDay } from "date-fns";
-
-const prisma = new PrismaClient();
+import { rootPrisma } from "../src/lib/prisma-root";
+import { prisma } from "../src/lib/prisma";
+import { runAsTenant } from "../src/lib/tenant";
+import { branchSchema, createBranch } from "../src/lib/branches";
 
 // The seed wipes every table. Refuse to run against production unless explicitly forced.
 if (process.env.NODE_ENV === "production" && process.env.ALLOW_DESTRUCTIVE_SEED !== "true") {
@@ -13,46 +15,50 @@ if (process.env.NODE_ENV === "production" && process.env.ALLOW_DESTRUCTIVE_SEED 
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-async function main() {
-  await prisma.auditLog.deleteMany();
-  await prisma.stockMovement.deleteMany();
-  await prisma.payment.deleteMany();
-  await prisma.orderItem.deleteMany();
-  await prisma.order.deleteMany();
-  await prisma.purchase.deleteMany();
-  await prisma.expense.deleteMany();
-  await prisma.recipeIngredient.deleteMany();
-  await prisma.menuItem.deleteMany();
-  await prisma.category.deleteMany();
-  await prisma.inventoryItem.deleteMany();
-  await prisma.supplier.deleteMany();
-  await prisma.user.deleteMany();
-  await prisma.counter.deleteMany();
-  await prisma.setting.deleteMany();
+async function wipe() {
+  const tables = Prisma.dmmf.datamodel.models.map((m) => `"${m.dbName ?? m.name}"`).join(", ");
+  await rootPrisma.$executeRawUnsafe(`TRUNCATE TABLE ${tables} CASCADE`);
+}
 
+/** Creates an organization with one branch; the rest of the seed runs as that organization. */
+async function createOrganization(slug: string, name: string) {
+  const org = await rootPrisma.organization.create({
+    data: { slug, name, plan: "STANDARD", status: "ACTIVE", installPaid: true },
+  });
+  const branch = await rootPrisma.branch.create({
+    data: { organizationId: org.id, name: "Main branch", code: "MAIN", address: "12 Market Street", phone: "+1 555 0100" },
+  });
+  return { org, branch };
+}
+
+async function seedDemo(branchId: string, restaurantName: string, emailDomain: string) {
   const taxRate = 0.08;
   await prisma.setting.create({
     data: {
-      id: "default",
-      restaurantName: "Clutch Kitchen",
+      restaurantName,
       address: "12 Market Street",
       phone: "+1 555 0100",
       currency: "USD",
       locale: "en-US",
+      language: "en",
       timezone: process.env.APP_TIMEZONE || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
       taxRate,
       receiptFooter: "Thank you for dining with us!",
     },
   });
 
+  // One account per way of signing in: email, mobile number and username.
   const passwordHash = await bcrypt.hash("password123", 12);
   const [owner, manager, cashier] = await Promise.all(
     [
-      { email: "owner@restaurant.com", name: "Alex Owner", role: Role.OWNER },
-      { email: "manager@restaurant.com", name: "Morgan Manager", role: Role.MANAGER },
-      { email: "cashier@restaurant.com", name: "Casey Cashier", role: Role.CASHIER },
+      { email: `owner@${emailDomain}`, username: "owner", name: "Alex Owner", role: Role.OWNER },
+      { email: `manager@${emailDomain}`, phone: "01711000001", phoneKey: "1711000001", name: "Morgan Manager", role: Role.MANAGER },
+      { email: `cashier@${emailDomain}`, username: "cashier", name: "Casey Cashier", role: Role.CASHIER },
     ].map((u) => prisma.user.create({ data: { ...u, passwordHash } })),
   );
+  await prisma.userBranch.createMany({
+    data: [manager, cashier].map((u) => ({ userId: u.id, branchId })),
+  });
 
   const [freshCo, dairyDirect] = await Promise.all([
     prisma.supplier.create({
@@ -76,10 +82,17 @@ async function main() {
     { name: "Cola Syrup", unit: "L", quantity: 8, unitCost: 3.5, reorderLevel: 3, supplierId: null },
     { name: "Coffee Beans", unit: "kg", quantity: 1.5, unitCost: 12, reorderLevel: 2, supplierId: null },
   ];
-  const inventory = await Promise.all(stock.map((s) => prisma.inventoryItem.create({ data: s })));
+  const inventory = await Promise.all(
+    stock.map(({ quantity, unitCost, ...s }) =>
+      prisma.inventoryItem
+        .create({ data: { ...s, stock: { create: { branchId, quantity, unitCost } } } })
+        .then((item) => ({ ...item, quantity, unitCost })),
+    ),
+  );
   const inv = Object.fromEntries(inventory.map((i) => [i.name, i]));
   await prisma.stockMovement.createMany({
     data: inventory.map((i) => ({
+      branchId,
       inventoryItemId: i.id,
       type: "ADJUSTMENT" as const,
       quantity: i.quantity,
@@ -119,7 +132,7 @@ async function main() {
       },
     });
     const unitCogs = m.recipe.length
-      ? m.recipe.reduce((s, [n, q]) => s + q * Number(inv[n].unitCost), 0)
+      ? m.recipe.reduce((s, [n, q]) => s + q * inv[n].unitCost, 0)
       : "cost" in m
         ? m.cost
         : 0;
@@ -165,6 +178,7 @@ async function main() {
 
       await prisma.order.create({
         data: {
+          branchId,
           orderNumber: ++orderNumber,
           orderType: type,
           tableNumber: type === OrderType.DINE_IN ? String(1 + ((o * 3) % 12)) : null,
@@ -179,6 +193,7 @@ async function main() {
           changeDue: method === PaymentMethod.CASH ? round2(Math.ceil(total / 5) * 5 - total) : null,
           kitchenStatus: dayOffset === 0 && o >= ordersToday - 2 ? (o === ordersToday - 1 ? "NEW" : "PREPARING") : "SERVED",
           status: voided ? "VOIDED" : "COMPLETED",
+          paidAt: voided ? null : createdAt,
           voidedAt: voided ? createdAt : null,
           voidedById: voided ? manager.id : null,
           voidReason: voided ? "Customer changed their mind" : null,
@@ -190,10 +205,11 @@ async function main() {
       });
     }
   }
-  await prisma.counter.create({ data: { id: "orderNumber", value: orderNumber } });
+  await prisma.counter.create({ data: { id: `${branchId}:orderNumber`, value: orderNumber } });
 
   const purchase = await prisma.purchase.create({
     data: {
+      branchId,
       supplierId: freshCo.id,
       reference: "FC-2201",
       total: 10 * 8.5 + 4 * 2.4,
@@ -203,9 +219,9 @@ async function main() {
   });
   await prisma.stockMovement.createMany({
     data: [
-      { inventoryItemId: inv["Ground Beef"].id, type: "PURCHASE", quantity: 10, unitCost: 8.5, purchaseId: purchase.id, userId: manager.id, note: "Delivery FC-2201", createdAt: purchase.receivedAt },
-      { inventoryItemId: inv["Lettuce"].id, type: "PURCHASE", quantity: 4, unitCost: 2.4, purchaseId: purchase.id, userId: manager.id, note: "Delivery FC-2201", createdAt: purchase.receivedAt },
-      { inventoryItemId: inv["Lettuce"].id, type: "WASTE", quantity: -0.8, unitCost: 2.4, userId: manager.id, note: "Wilted", createdAt: subDays(new Date(), 2) },
+      { branchId, inventoryItemId: inv["Ground Beef"].id, type: "PURCHASE", quantity: 10, unitCost: 8.5, purchaseId: purchase.id, userId: manager.id, note: "Delivery FC-2201", createdAt: purchase.receivedAt },
+      { branchId, inventoryItemId: inv["Lettuce"].id, type: "PURCHASE", quantity: 4, unitCost: 2.4, purchaseId: purchase.id, userId: manager.id, note: "Delivery FC-2201", createdAt: purchase.receivedAt },
+      { branchId, inventoryItemId: inv["Lettuce"].id, type: "WASTE", quantity: -0.8, unitCost: 2.4, userId: manager.id, note: "Wilted", createdAt: subDays(new Date(), 2) },
     ],
   });
 
@@ -220,6 +236,7 @@ async function main() {
   ];
   await prisma.expense.createMany({
     data: expenseSeed.map((e) => ({
+      branchId,
       category: e.category,
       amount: e.amount,
       date: new Date(`${subDays(new Date(), e.daysAgo).toISOString().slice(0, 10)}T00:00:00Z`),
@@ -228,8 +245,74 @@ async function main() {
     })),
   });
 
-  console.log("Seed complete. Demo logins (password: password123):");
-  for (const u of [owner, manager, cashier]) console.log(`  ${u.role.padEnd(8)} ${u.email}`);
+  return [owner, manager, cashier];
+}
+
+/**
+ * A second branch with some stock of its own, a dish it doesn't sell and a different coffee price,
+ * plus online ordering, so the branch switcher, reports' branch filter, transfers and the storefront
+ * have something to show.
+ */
+async function seedSecondBranch(mainBranchId: string, manager: { id: string }) {
+  const uptown = await prisma.$transaction((tx) =>
+    createBranch(tx, branchSchema.parse({ name: "Uptown", code: "UPT", address: "88 Hill Road", phone: "+1 555 0200", sortOrder: 1 })),
+  );
+  await prisma.userBranch.create({ data: { userId: manager.id, branchId: uptown.id } });
+
+  const opening: [string, number][] = [["Burger Buns", 40], ["Ground Beef", 6], ["Cheese Slices", 60], ["Lettuce", 2], ["Cola Syrup", 3], ["Coffee Beans", 1], ["Fries (frozen)", 10]];
+  const items = await prisma.inventoryItem.findMany({ where: { name: { in: opening.map(([n]) => n) } }, include: { stock: { where: { branchId: mainBranchId } } } });
+  for (const [name, quantity] of opening) {
+    const item = items.find((i) => i.name === name)!;
+    const unitCost = item.stock[0]?.unitCost ?? 0;
+    await prisma.branchStock.update({ where: { branchId_inventoryItemId: { branchId: uptown.id, inventoryItemId: item.id } }, data: { quantity, unitCost } });
+    await prisma.stockMovement.create({
+      data: { branchId: uptown.id, inventoryItemId: item.id, type: "ADJUSTMENT", quantity, unitCost, userId: manager.id, note: "Opening stock", createdAt: subDays(new Date(), 6) },
+    });
+  }
+
+  const dishes = await prisma.menuItem.findMany({ where: { name: { in: ["Margherita Pizza", "House Coffee"] } }, select: { id: true, name: true } });
+  const id = (name: string) => dishes.find((d) => d.name === name)!.id;
+  await prisma.branchMenuItem.createMany({
+    data: [
+      { branchId: uptown.id, menuItemId: id("Margherita Pizza"), available: false },
+      { branchId: uptown.id, menuItemId: id("House Coffee"), available: true, price: 3.5 },
+    ],
+  });
+
+  await prisma.setting.updateMany({
+    data: { storefrontEnabled: true, storefrontPickup: true, storefrontDelivery: true, deliveryFee: 3, minOrder: 10, storefrontNotice: "Free fries with every order over $30" },
+  });
+}
+
+/** Default platform prices and a console sign-in for admin.localhost:3000. */
+async function seedPlatform() {
+  await rootPrisma.platformSetting.create({ data: { id: "default" } });
+  await rootPrisma.platformUser.create({
+    data: { email: "admin@clutchkitchenbd.com", name: "Platform Admin", passwordHash: await bcrypt.hash("password123", 12) },
+  });
+}
+
+async function main() {
+  await wipe();
+  await seedPlatform();
+
+  // "main" matches the organization the migration creates, and TENANT_FALLBACK_SLUG=main serves it on localhost.
+  // "other" exists to check by hand that one restaurant never sees another's data.
+  const demos = [
+    { slug: "main", name: "Clutch Kitchen", emailDomain: "restaurant.com" },
+    { slug: "other", name: "Other Restaurant", emailDomain: "other.example" },
+  ];
+  for (const d of demos) {
+    const { org, branch } = await createOrganization(d.slug, d.name);
+    const users = await runAsTenant({ orgId: org.id }, async () => {
+      const made = await seedDemo(branch.id, d.name, d.emailDomain);
+      if (d.slug === "main") await seedSecondBranch(branch.id, made[1]);
+      return made;
+    });
+    console.log(`\n${d.name}: http://${d.slug}.localhost:3000 (password: password123)`);
+    for (const u of users) console.log(`  ${u.role.padEnd(8)} ${[u.email, u.phone, u.username && `@${u.username}`].filter(Boolean).join("  ")}`);
+  }
+  console.log("\nPlatform console: http://admin.localhost:3000  admin@clutchkitchenbd.com / password123");
 }
 
 main()
@@ -238,5 +321,5 @@ main()
     process.exit(1);
   })
   .finally(async () => {
-    await prisma.$disconnect();
+    await rootPrisma.$disconnect();
   });

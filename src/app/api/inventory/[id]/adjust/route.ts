@@ -2,7 +2,8 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { ApiError, parseBody, route } from "@/lib/api";
 import { audit } from "@/lib/audit";
-import { lockInventoryItem, round4 } from "@/lib/inventory";
+import { lockInventoryItem, round4, setStock } from "@/lib/inventory";
+import { currentBranchId } from "@/lib/branch";
 import { getSettings } from "@/lib/settings";
 import { recordStockCount } from "@/lib/stock-count";
 
@@ -35,9 +36,10 @@ export const POST = route<{ id: string }>("inventory:edit", async ({ req, params
     return prisma.inventoryItem.findUniqueOrThrow({ where: { id: params.id } });
   }
   const settings = await getSettings();
+  const branchId = await currentBranchId();
 
   return prisma.$transaction(async (tx) => {
-    const item = await lockInventoryItem(tx, params.id);
+    const item = await lockInventoryItem(tx, params.id, branchId);
     if (item.archived) throw new ApiError(409, "This item is archived");
     const current = Number(item.quantity);
 
@@ -47,13 +49,12 @@ export const POST = route<{ id: string }>("inventory:edit", async ({ req, params
       throw new ApiError(409, `Only ${current} ${item.unit} of ${item.name} in stock`);
     }
 
-    const updated = await tx.inventoryItem.update({
-      where: { id: item.id },
-      data: { quantity: next },
-    });
+    await setStock(tx, branchId, item.id, next);
+    const updated = { ...item, quantity: next };
     const note = body.note || null;
     await tx.stockMovement.create({
       data: {
+        branchId,
         inventoryItemId: item.id,
         type: body.mode === "waste" ? "WASTE" : "ADJUSTMENT",
         quantity: delta,

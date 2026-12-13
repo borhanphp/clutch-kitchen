@@ -10,7 +10,7 @@ export const GET = route("pos", async ({ req }) => searchCustomers(req.nextUrl.s
 export const POST = route("pos", async ({ req, session }) => {
   const body = await parseBody(req, customerSchema);
   const key = phoneKey(body.phone);
-  const existing = await prisma.customer.findUnique({ where: { phoneKey: key } });
+  const existing = await prisma.customer.findFirst({ where: { phoneKey: key } });
   if (existing) return { ...existing, existing: true };
   try {
     const customer = await prisma.customer.create({ data: { ...body, phoneKey: key } });
@@ -24,7 +24,7 @@ export const POST = route("pos", async ({ req, session }) => {
     return NextResponse.json({ ...customer, existing: false }, { status: 201 });
   } catch (e) {
     // Two tills added the same phone at once: hand back the one that won.
-    const raced = await prisma.customer.findUnique({ where: { phoneKey: key } });
+    const raced = await prisma.customer.findFirst({ where: { phoneKey: key } });
     if (raced) return { ...raced, existing: true };
     throw e;
   }

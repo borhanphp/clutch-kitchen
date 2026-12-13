@@ -1,6 +1,7 @@
 import type { MovementType } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { round4 } from "@/lib/inventory";
+import { flattenStock, round4, withStock } from "@/lib/inventory";
+import { currentBranchId } from "@/lib/branch";
 import { round2 } from "@/lib/pricing";
 import type { ResolvedRange } from "@/lib/dates";
 
@@ -24,6 +25,8 @@ export type StockRow = StockItemInput & {
   adjusted: number;
   // Prep batches: made (prep items) minus used as ingredients (raw items). Net, signed.
   prep: number;
+  // Stock transfers between branches: received minus sent. Net, signed.
+  transferred: number;
   // Stock-take corrections: counted minus expected. Negative is unexplained loss.
   countVariance: number;
   closing: number;
@@ -59,6 +62,7 @@ export function buildStockRows(
         wasted: used(t.WASTE),
         adjusted: round4(t.ADJUSTMENT ?? 0),
         prep: round4((t.PREP_IN ?? 0) + (t.PREP_OUT ?? 0)),
+        transferred: round4((t.TRANSFER_IN ?? 0) + (t.TRANSFER_OUT ?? 0)),
         countVariance: round4(t.COUNT ?? 0),
         closing,
         closingValue: round2(Math.max(closing, 0) * item.unitCost),
@@ -69,18 +73,20 @@ export function buildStockRows(
 
 export type StockReport = Awaited<ReturnType<typeof getStockReport>>;
 
-export async function getStockReport(range: ResolvedRange) {
+/** Stock movement and usage of one branch (the working branch by default) over a date range. */
+export async function getStockReport(range: ResolvedRange, branch?: string) {
   const window = { gte: range.start, lte: range.end };
-  const [items, after, inside, posSold, manualLogs, recipeItems, inMeals] = await Promise.all([
-    prisma.inventoryItem.findMany({ orderBy: { name: "asc" } }),
+  const branchId = branch ?? (await currentBranchId());
+  const [stocked, after, inside, posSold, manualLogs, recipeItems, inMeals] = await Promise.all([
+    prisma.inventoryItem.findMany({ orderBy: { name: "asc" }, include: withStock(branchId) }),
     prisma.stockMovement.groupBy({
       by: ["inventoryItemId"],
-      where: { createdAt: { gt: range.end } },
+      where: { branchId, createdAt: { gt: range.end } },
       _sum: { quantity: true },
     }),
     prisma.stockMovement.groupBy({
       by: ["inventoryItemId", "type"],
-      where: { createdAt: window },
+      where: { branchId, createdAt: window },
       _sum: { quantity: true },
     }),
     prisma.orderItem.groupBy({
@@ -88,13 +94,13 @@ export async function getStockReport(range: ResolvedRange) {
       // Stock leaves when food is sent, so open tabs count too; cancelled lines gave theirs back.
       where: {
         voidedAt: null,
-        order: { status: { in: ["COMPLETED", "OPEN"] }, createdAt: window },
+        order: { branchId, status: { in: ["COMPLETED", "OPEN"] }, createdAt: window },
         menuItem: { recipes: { some: {} } },
       },
       _sum: { quantity: true },
     }),
     prisma.usageLog.findMany({
-      where: { reversedAt: null, createdAt: window },
+      where: { branchId, reversedAt: null, createdAt: window },
       select: { menuItemId: true, name: true, quantity: true },
     }),
     prisma.menuItem.findMany({ where: { recipes: { some: {} } }, select: { id: true, name: true } }),
@@ -102,12 +108,13 @@ export async function getStockReport(range: ResolvedRange) {
     prisma.orderItemComponent.findMany({
       where: {
         menuItem: { recipes: { some: {} } },
-        orderItem: { voidedAt: null, order: { status: { in: ["COMPLETED", "OPEN"] }, createdAt: window } },
+        orderItem: { voidedAt: null, order: { branchId, status: { in: ["COMPLETED", "OPEN"] }, createdAt: window } },
       },
       select: { menuItemId: true, name: true, quantity: true, orderItem: { select: { quantity: true } } },
     }),
   ]);
 
+  const items = stocked.map(flattenStock);
   const afterRange = new Map(after.map((a) => [a.inventoryItemId, Number(a._sum.quantity ?? 0)]));
   const inRange = new Map<string, Partial<Record<MovementType, number>>>();
   for (const g of inside) {

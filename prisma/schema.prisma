@@ -65,6 +65,8 @@ enum MovementType {
   COUNT
   PREP_IN
   PREP_OUT
+  TRANSFER_OUT
+  TRANSFER_IN
 }
 
 // ADD puts extra ingredients on a dish (extra cheese); REMOVE leaves recipe ingredients off (no onion).
@@ -79,46 +81,255 @@ enum StockDeductionMode {
   MANUAL
 }
 
-model User {
+enum Plan {
+  BASIC
+  STANDARD
+  PREMIUM
+}
+
+enum OrderSource {
+  POS
+  STOREFRONT
+}
+
+enum InvoiceStatus {
+  ISSUED
+  PAID
+  VOID
+}
+
+enum TransferStatus {
+  SENT
+  RECEIVED
+  CANCELLED
+}
+
+enum OrgStatus {
+  TRIAL
+  ACTIVE
+  PAST_DUE
+  // Read-only: reports and export still work, nothing new can be recorded.
+  SUSPENDED
+  CANCELLED
+}
+
+// One customer of the platform: a restaurant brand with one or more branches.
+model Organization {
+  id                  String               @id @default(cuid())
+  // Its subdomain: kacchi-ghor → kacchi-ghor.clutchkitchenbd.com
+  slug                String               @unique
+  name                String
+  plan                Plan                 @default(BASIC)
+  status              OrgStatus            @default(TRIAL)
+  paidUntil           DateTime?
+  installPaid         Boolean              @default(false)
+  // Who we bill and call; not a login.
+  contactName         String?
+  contactPhone        String?
+  contactEmail        String?
+  // Overrides PlatformSetting.extraBranchFee for this organization (negotiated deals).
+  extraBranchFee      Decimal?             @db.Decimal(10, 2)
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+  branches            Branch[]
+  domains             Domain[]
+  branchStock         BranchStock[]
+  userBranches        UserBranch[]
+  users               User[]
+  setting             Setting?
+  categories          Category[]
+  menuItems           MenuItem[]
+  priceRules          PriceRule[]
+  priceRuleTargets    PriceRuleTarget[]
+  comboSlots          ComboSlot[]
+  comboOptions        ComboOption[]
+  suppliers           Supplier[]
+  inventoryItems      InventoryItem[]
+  stockBatches        StockBatch[]
+  prepIngredients     PrepIngredient[]
+  modifiers           Modifier[]
+  modifierIngredients ModifierIngredient[]
+  stockCounts         StockCount[]
+  stockCountLines     StockCountLine[]
+  recipeIngredients   RecipeIngredient[]
+  purchases           Purchase[]
+  purchaseOrders      PurchaseOrder[]
+  purchaseOrderLines  PurchaseOrderLine[]
+  stockMovements      StockMovement[]
+  usageLogs           UsageLog[]
+  orders              Order[]
+  orderItems          OrderItem[]
+  orderItemComponents OrderItemComponent[]
+  diningTables        DiningTable[]
+  orderItemModifiers  OrderItemModifier[]
+  payments            Payment[]
+  shifts              Shift[]
+  cashMovements       CashMovement[]
+  expenses            Expense[]
+  auditLogs           AuditLog[]
+  counters            Counter[]
+  supplierPayments    SupplierPayment[]
+  customers           Customer[]
+  loyaltyEntries      LoyaltyEntry[]
+  refunds             Refund[]
+  refundLines         RefundLine[]
+  branchMenuItems     BranchMenuItem[]
+  invoices            Invoice[]
+  stockTransfers      StockTransfer[]
+  stockTransferLines  StockTransferLine[]
+}
+
+// A location of the restaurant. Orders, tables, cash and stock quantities belong to a branch.
+model Branch {
   id               String            @id @default(cuid())
-  email            String            @unique
+  organizationId   String            @default("")
+  organization     Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   name             String
-  passwordHash     String
-  role             Role              @default(CASHIER)
+  // Short code printed on receipts and order numbers, e.g. DHN.
+  code             String
+  address          String?
+  phone            String?
+  // Printed under the organization's footer on this branch's receipts.
+  receiptFooter    String?
+  // Shown in the storefront's branch picker and takes online orders.
+  acceptsOnline    Boolean           @default(true)
   active           Boolean           @default(true)
+  sortOrder        Int               @default(0)
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
-  orders           Order[]           @relation("OrderCreatedBy")
-  voidedOrders     Order[]           @relation("OrderVoidedBy")
-  expenses         Expense[]
-  stockMovements   StockMovement[]
+  stock            BranchStock[]
+  users            UserBranch[]
+  orders           Order[]
+  shifts           Shift[]
+  diningTables     DiningTable[]
   purchases        Purchase[]
-  auditLogs        AuditLog[]
-  usageLogs        UsageLog[]
-  stockCounts      StockCount[]
-  shiftsOpened     Shift[]           @relation("ShiftOpenedBy")
-  shiftsClosed     Shift[]           @relation("ShiftClosedBy")
-  cashMovements    CashMovement[]
   purchaseOrders   PurchaseOrder[]
-  supplierPayments SupplierPayment[]
-  loyaltyEntries   LoyaltyEntry[]
+  stockMovements   StockMovement[]
+  stockBatches     StockBatch[]
+  stockCounts      StockCount[]
+  usageLogs        UsageLog[]
   refunds          Refund[]
-  closedBatches    StockBatch[]
+  expenses         Expense[]
+  auditLogs        AuditLog[]
+  loyaltyEntries   LoyaltyEntry[]
+  supplierPayments SupplierPayment[]
+  menuItems        BranchMenuItem[]
+  priceRules       PriceRule[]
+  transfersOut     StockTransfer[]   @relation("TransferFrom")
+  transfersIn      StockTransfer[]   @relation("TransferTo")
+
+  @@unique([organizationId, code])
+  @@index([organizationId])
+}
+
+// A custom domain the restaurant owns and points at us, e.g. pos.kacchighor.com.
+// Subdomains of the platform domain need no row: kacchi-ghor.clutchkitchenbd.com resolves by slug.
+model Domain {
+  id             String       @id @default(cuid())
+  hostname       String       @unique
+  organizationId String       @default("")
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  verifiedAt     DateTime?
+  lastCheckedAt  DateTime?
+  // Why the last DNS check failed, shown to the owner.
+  lastError      String?
+  // Value for the TXT record _clutchkitchen.<hostname>, an alternative proof for proxied/apex domains.
+  verifyToken    String       @default(cuid())
+  // The address the app redirects to and puts in links; otherwise the subdomain is used.
+  isPrimary      Boolean      @default(false)
+  createdAt      DateTime     @default(now())
+
+  @@index([organizationId])
+}
+
+// The branches a manager or cashier may work in. Owners can work in every branch.
+model UserBranch {
+  organizationId String       @default("")
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  branchId       String
+  branch         Branch       @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@id([userId, branchId])
+  @@index([branchId])
+}
+
+// How much of a stock item one branch holds, and its moving average cost there.
+model BranchStock {
+  organizationId  String        @default("")
+  organization    Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  branchId        String
+  branch          Branch        @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  inventoryItemId String
+  inventoryItem   InventoryItem @relation(fields: [inventoryItemId], references: [id], onDelete: Cascade)
+  quantity        Decimal       @default(0) @db.Decimal(12, 3)
+  unitCost        Decimal       @default(0) @db.Decimal(10, 4)
+  updatedAt       DateTime      @updatedAt
+
+  @@id([branchId, inventoryItemId])
+  @@index([inventoryItemId])
+  @@index([organizationId])
+}
+
+// Tenant rows: organizationId defaults to "" only so creates type-check without it. The scoped client in
+// src/lib/prisma.ts always stamps the real organization; a row that somehow kept "" fails its foreign key.
+model User {
+  id                String            @id @default(cuid())
+  organizationId    String            @default("")
+  organization      Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  // Staff log in with any one of these; each is unique within the organization.
+  email             String?
+  // phoneKey is the last 10 digits of phone, so 01712… and +8801712… are the same login.
+  phone             String?
+  phoneKey          String?
+  username          String?
+  name              String
+  passwordHash      String
+  role              Role              @default(CASHIER)
+  active            Boolean           @default(true)
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+  orders            Order[]           @relation("OrderCreatedBy")
+  voidedOrders      Order[]           @relation("OrderVoidedBy")
+  expenses          Expense[]
+  stockMovements    StockMovement[]
+  purchases         Purchase[]
+  auditLogs         AuditLog[]
+  usageLogs         UsageLog[]
+  stockCounts       StockCount[]
+  shiftsOpened      Shift[]           @relation("ShiftOpenedBy")
+  shiftsClosed      Shift[]           @relation("ShiftClosedBy")
+  cashMovements     CashMovement[]
+  purchaseOrders    PurchaseOrder[]
+  supplierPayments  SupplierPayment[]
+  loyaltyEntries    LoyaltyEntry[]
+  refunds           Refund[]
+  closedBatches     StockBatch[]
+  branches          UserBranch[]
+  transfersSent     StockTransfer[]   @relation("TransferSentBy")
+  transfersReceived StockTransfer[]   @relation("TransferReceivedBy")
+
+  @@unique([organizationId, email])
+  @@unique([organizationId, phoneKey])
+  @@unique([organizationId, username])
 }
 
 model Setting {
-  id                   String             @id @default("default")
+  id                   String             @id @default(cuid())
+  organizationId       String             @unique @default("")
+  organization         Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   restaurantName       String             @default("Clutch Kitchen")
   address              String?
   phone                String?
-  currency             String             @default("USD")
-  locale               String             @default("en-US")
-  timezone             String             @default("UTC")
+  currency             String             @default("BDT")
+  locale               String             @default("bn-BD")
+  timezone             String             @default("Asia/Dhaka")
   taxRate              Decimal            @default(0.08) @db.Decimal(6, 4)
   receiptFooter        String?
   allowNegativeStock   Boolean            @default(false)
   stockDeductionMode   StockDeductionMode @default(POS)
-  language             String             @default("en")
+  language             String             @default("bn")
   // When on, cashiers must open a cash drawer shift before taking payments.
   requireShift         Boolean            @default(false)
   // Loyalty: guests earn a point for every loyaltySpendPerPoint spent, worth loyaltyPointValue when redeemed.
@@ -128,39 +339,53 @@ model Setting {
   loyaltyMinRedeem     Int                @default(0)
   // Stock expiring within this many days is flagged.
   expiryWarnDays       Int                @default(3)
+  // Storefront (Standard and Premium plans).
+  storefrontEnabled    Boolean            @default(false)
+  storefrontPickup     Boolean            @default(true)
+  storefrontDelivery   Boolean            @default(true)
+  deliveryFee          Decimal            @default(0) @db.Decimal(10, 2)
+  minOrder             Decimal            @default(0) @db.Decimal(10, 2)
+  storefrontNotice     String?
   updatedAt            DateTime           @updatedAt
 }
 
 model Category {
-  id        String            @id @default(cuid())
-  name      String            @unique
-  sortOrder Int               @default(0)
-  createdAt DateTime          @default(now())
-  items     MenuItem[]
-  specials  PriceRuleTarget[]
+  id             String            @id @default(cuid())
+  organizationId String            @default("")
+  organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  name           String
+  sortOrder      Int               @default(0)
+  createdAt      DateTime          @default(now())
+  items          MenuItem[]
+  specials       PriceRuleTarget[]
+
+  @@unique([organizationId, name])
 }
 
 model MenuItem {
-  id           String               @id @default(cuid())
-  name         String
-  description  String?
-  price        Decimal              @db.Decimal(10, 2)
-  cost         Decimal?             @db.Decimal(10, 2)
-  active       Boolean              @default(true)
-  archived     Boolean              @default(false)
-  categoryId   String
-  category     Category             @relation(fields: [categoryId], references: [id], onDelete: Restrict)
-  createdAt    DateTime             @default(now())
-  updatedAt    DateTime             @updatedAt
-  recipes      RecipeIngredient[]
-  modifiers    Modifier[]
-  orderItems   OrderItem[]
-  usageLogs    UsageLog[]
+  id             String               @id @default(cuid())
+  organizationId String               @default("")
+  organization   Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  name           String
+  description    String?
+  price          Decimal              @db.Decimal(10, 2)
+  cost           Decimal?             @db.Decimal(10, 2)
+  active         Boolean              @default(true)
+  archived       Boolean              @default(false)
+  categoryId     String
+  category       Category             @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+  recipes        RecipeIngredient[]
+  modifiers      Modifier[]
+  orderItems     OrderItem[]
+  usageLogs      UsageLog[]
   // A set meal has slots filled by other menu items (burger + fries + drink).
-  comboSlots   ComboSlot[]          @relation("ComboSlots")
-  inCombos     ComboOption[]
-  soldInCombos OrderItemComponent[]
-  specials     PriceRuleTarget[]
+  comboSlots     ComboSlot[]          @relation("ComboSlots")
+  inCombos       ComboOption[]
+  soldInCombos   OrderItemComponent[]
+  specials       PriceRuleTarget[]
+  branches       BranchMenuItem[]
 
   @@unique([categoryId, name])
 }
@@ -174,34 +399,59 @@ enum PriceRuleType {
 
 // A special that switches prices on automatically at set times, e.g. happy hour or a lunch deal.
 model PriceRule {
-  id         String            @id @default(cuid())
-  name       String
-  active     Boolean           @default(true)
+  id             String            @id @default(cuid())
+  organizationId String            @default("")
+  organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  name           String
+  active         Boolean           @default(true)
   // Weekdays it runs on, 0 = Sunday … 6 = Saturday (the day it starts, for one that runs past midnight).
-  days       Int[]
+  days           Int[]
   // "HH:MM" in the restaurant's time zone. An end before the start runs past midnight; equal means all day.
-  startTime  String
-  endTime    String
-  startsOn   DateTime?         @db.Date
-  endsOn     DateTime?         @db.Date
-  type       PriceRuleType     @default(PERCENT)
-  percentOff Decimal?          @db.Decimal(5, 2)
-  allItems   Boolean           @default(false)
-  createdAt  DateTime          @default(now())
-  updatedAt  DateTime          @updatedAt
-  targets    PriceRuleTarget[]
+  startTime      String
+  endTime        String
+  startsOn       DateTime?         @db.Date
+  endsOn         DateTime?         @db.Date
+  type           PriceRuleType     @default(PERCENT)
+  percentOff     Decimal?          @db.Decimal(5, 2)
+  allItems       Boolean           @default(false)
+  // Null runs in every branch.
+  branchId       String?
+  branch         Branch?           @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+  targets        PriceRuleTarget[]
+}
+
+// A menu item's availability and price in one branch. No row means available at the menu price.
+model BranchMenuItem {
+  organizationId String       @default("")
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  branchId       String
+  branch         Branch       @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  menuItemId     String
+  menuItem       MenuItem     @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  available      Boolean      @default(true)
+  // Replaces MenuItem.price in this branch when set.
+  price          Decimal?     @db.Decimal(10, 2)
+  updatedAt      DateTime     @updatedAt
+
+  @@id([branchId, menuItemId])
+  @@index([organizationId])
+  @@index([menuItemId])
 }
 
 // A category or item a special covers; for FIXED_PRICE, the item's special price.
 model PriceRuleTarget {
-  id         String    @id @default(cuid())
-  ruleId     String
-  rule       PriceRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
-  categoryId String?
-  category   Category? @relation(fields: [categoryId], references: [id], onDelete: Cascade)
-  menuItemId String?
-  menuItem   MenuItem? @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
-  price      Decimal?  @db.Decimal(10, 2)
+  id             String       @id @default(cuid())
+  organizationId String       @default("")
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  ruleId         String
+  rule           PriceRule    @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  categoryId     String?
+  category       Category?    @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  menuItemId     String?
+  menuItem       MenuItem?    @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  price          Decimal?     @db.Decimal(10, 2)
 
   @@index([ruleId])
   @@index([menuItemId])
@@ -210,26 +460,30 @@ model PriceRuleTarget {
 
 // One part of a set meal, e.g. "Drink". With several options the cashier picks one; the first is the default.
 model ComboSlot {
-  id        String        @id @default(cuid())
-  comboId   String
-  combo     MenuItem      @relation("ComboSlots", fields: [comboId], references: [id], onDelete: Cascade)
-  name      String
-  quantity  Int           @default(1)
-  sortOrder Int           @default(0)
-  options   ComboOption[]
+  id             String        @id @default(cuid())
+  organizationId String        @default("")
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  comboId        String
+  combo          MenuItem      @relation("ComboSlots", fields: [comboId], references: [id], onDelete: Cascade)
+  name           String
+  quantity       Int           @default(1)
+  sortOrder      Int           @default(0)
+  options        ComboOption[]
 
   @@index([comboId])
 }
 
 // A dish that can fill a slot, with any extra charge for picking it (e.g. a large drink).
 model ComboOption {
-  id         String    @id @default(cuid())
-  slotId     String
-  slot       ComboSlot @relation(fields: [slotId], references: [id], onDelete: Cascade)
-  menuItemId String
-  menuItem   MenuItem  @relation(fields: [menuItemId], references: [id], onDelete: Restrict)
-  extraPrice Decimal   @default(0) @db.Decimal(10, 2)
-  sortOrder  Int       @default(0)
+  id             String       @id @default(cuid())
+  organizationId String       @default("")
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  slotId         String
+  slot           ComboSlot    @relation(fields: [slotId], references: [id], onDelete: Cascade)
+  menuItemId     String
+  menuItem       MenuItem     @relation(fields: [menuItemId], references: [id], onDelete: Restrict)
+  extraPrice     Decimal      @default(0) @db.Decimal(10, 2)
+  sortOrder      Int          @default(0)
 
   @@unique([slotId, menuItemId])
   @@index([menuItemId])
@@ -237,7 +491,9 @@ model ComboOption {
 
 model Supplier {
   id               String            @id @default(cuid())
-  name             String            @unique
+  organizationId   String            @default("")
+  organization     Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  name             String
   contactName      String?
   phone            String?
   email            String?
@@ -253,14 +509,17 @@ model Supplier {
   purchases        Purchase[]
   purchaseOrders   PurchaseOrder[]
   payments         SupplierPayment[]
+
+  @@unique([organizationId, name])
 }
 
 model InventoryItem {
   id                  String               @id @default(cuid())
-  name                String               @unique
+  organizationId      String               @default("")
+  organization        Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  name                String
   unit                String
-  quantity            Decimal              @db.Decimal(12, 3)
-  unitCost            Decimal              @db.Decimal(10, 4)
+  // Reorder and par levels are organization-wide defaults; quantity and average cost are per branch (BranchStock).
   reorderLevel        Decimal              @db.Decimal(12, 3)
   // Order up to this level when restocking (empty: twice the reorder level).
   parLevel            Decimal?             @db.Decimal(12, 3)
@@ -284,12 +543,20 @@ model InventoryItem {
   countLines          StockCountLine[]
   purchaseOrderLines  PurchaseOrderLine[]
   batches             StockBatch[]
+  stock               BranchStock[]
+  transferLines       StockTransferLine[]
+
+  @@unique([organizationId, name])
 }
 
 // A lot of stock that arrived together (a delivery line or a prep batch), with its expiry date.
 // What is left of each lot is worked out first-in-first-out from the item's quantity, so sales need no changes.
 model StockBatch {
   id              String        @id @default(cuid())
+  organizationId  String        @default("")
+  organization    Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  branchId        String
+  branch          Branch        @relation(fields: [branchId], references: [id], onDelete: Restrict)
   inventoryItemId String
   inventoryItem   InventoryItem @relation(fields: [inventoryItemId], references: [id], onDelete: Cascade)
   purchaseId      String?
@@ -311,6 +578,8 @@ model StockBatch {
 // What one batch of a prep item is made from, e.g. 1 batch of burger sauce = 0.6 L mayo + 0.4 L ketchup.
 model PrepIngredient {
   id              String        @id @default(cuid())
+  organizationId  String        @default("")
+  organization    Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   prepItemId      String
   inventoryItemId String
   quantityUsed    Decimal       @db.Decimal(12, 4)
@@ -322,15 +591,17 @@ model PrepIngredient {
 
 // A paid or free option on a menu item, e.g. "Extra cheese" or "No onion".
 model Modifier {
-  id          String               @id @default(cuid())
-  menuItemId  String
-  menuItem    MenuItem             @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
-  name        String
-  kind        ModifierKind         @default(ADD)
-  price       Decimal              @default(0) @db.Decimal(10, 2)
-  sortOrder   Int                  @default(0)
-  ingredients ModifierIngredient[]
-  orderLines  OrderItemModifier[]
+  id             String               @id @default(cuid())
+  organizationId String               @default("")
+  organization   Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  menuItemId     String
+  menuItem       MenuItem             @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  name           String
+  kind           ModifierKind         @default(ADD)
+  price          Decimal              @default(0) @db.Decimal(10, 2)
+  sortOrder      Int                  @default(0)
+  ingredients    ModifierIngredient[]
+  orderLines     OrderItemModifier[]
 
   @@index([menuItemId])
 }
@@ -338,6 +609,8 @@ model Modifier {
 // ADD: extra stock used per dish. REMOVE: a recipe ingredient that is left off (quantity unused).
 model ModifierIngredient {
   id              String        @id @default(cuid())
+  organizationId  String        @default("")
+  organization    Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   modifierId      String
   inventoryItemId String
   quantity        Decimal       @default(0) @db.Decimal(12, 4)
@@ -349,19 +622,25 @@ model ModifierIngredient {
 
 // A full or partial stock take: what the system expected against what was counted.
 model StockCount {
-  id          String           @id @default(cuid())
-  note        String?
-  createdById String
-  createdBy   User             @relation(fields: [createdById], references: [id])
-  createdAt   DateTime         @default(now())
-  lines       StockCountLine[]
-  movements   StockMovement[]
+  id             String           @id @default(cuid())
+  organizationId String           @default("")
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  branchId       String
+  branch         Branch           @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  note           String?
+  createdById    String
+  createdBy      User             @relation(fields: [createdById], references: [id])
+  createdAt      DateTime         @default(now())
+  lines          StockCountLine[]
+  movements      StockMovement[]
 
   @@index([createdAt])
 }
 
 model StockCountLine {
   id              String        @id @default(cuid())
+  organizationId  String        @default("")
+  organization    Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   countId         String
   inventoryItemId String
   expected        Decimal       @db.Decimal(12, 4)
@@ -375,6 +654,8 @@ model StockCountLine {
 
 model RecipeIngredient {
   id              String        @id @default(cuid())
+  organizationId  String        @default("")
+  organization    Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   menuItemId      String
   inventoryItemId String
   quantityUsed    Decimal       @db.Decimal(12, 4)
@@ -385,22 +666,26 @@ model RecipeIngredient {
 }
 
 model Purchase {
-  id            String          @id @default(cuid())
-  supplierId    String?
-  supplier      Supplier?       @relation(fields: [supplierId], references: [id], onDelete: SetNull)
-  reference     String?
-  note          String?
-  total         Decimal         @db.Decimal(12, 2)
+  id             String          @id @default(cuid())
+  organizationId String          @default("")
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  branchId       String
+  branch         Branch          @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  supplierId     String?
+  supplier       Supplier?       @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  reference      String?
+  note           String?
+  total          Decimal         @db.Decimal(12, 2)
   // The part of the bill not paid on delivery, owed to the supplier.
-  amountDue     Decimal         @default(0) @db.Decimal(12, 2)
-  dueAt         DateTime?       @db.Date
-  receivedAt    DateTime        @default(now())
-  createdById   String
-  createdBy     User            @relation(fields: [createdById], references: [id])
-  movements     StockMovement[]
-  batches       StockBatch[]
+  amountDue      Decimal         @default(0) @db.Decimal(12, 2)
+  dueAt          DateTime?       @db.Date
+  receivedAt     DateTime        @default(now())
+  createdById    String
+  createdBy      User            @relation(fields: [createdById], references: [id])
+  movements      StockMovement[]
+  batches        StockBatch[]
   // The purchase order this delivery fulfilled, if any.
-  purchaseOrder PurchaseOrder?
+  purchaseOrder  PurchaseOrder?
 
   @@index([receivedAt])
 }
@@ -414,29 +699,36 @@ enum PurchaseOrderStatus {
 
 // What we asked a supplier for. Receiving it records a delivery (Purchase) and links the two.
 model PurchaseOrder {
-  id          String              @id @default(cuid())
-  number      Int                 @unique
-  supplierId  String?
-  supplier    Supplier?           @relation(fields: [supplierId], references: [id], onDelete: SetNull)
-  status      PurchaseOrderStatus @default(DRAFT)
-  note        String?
-  expectedAt  DateTime?           @db.Date
-  createdById String
-  createdBy   User                @relation(fields: [createdById], references: [id])
-  createdAt   DateTime            @default(now())
-  updatedAt   DateTime            @updatedAt
-  sentAt      DateTime?
-  receivedAt  DateTime?
-  cancelledAt DateTime?
-  purchaseId  String?             @unique
-  purchase    Purchase?           @relation(fields: [purchaseId], references: [id], onDelete: SetNull)
-  lines       PurchaseOrderLine[]
+  id             String              @id @default(cuid())
+  organizationId String              @default("")
+  organization   Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  branchId       String
+  branch         Branch              @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  number         Int
+  supplierId     String?
+  supplier       Supplier?           @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  status         PurchaseOrderStatus @default(DRAFT)
+  note           String?
+  expectedAt     DateTime?           @db.Date
+  createdById    String
+  createdBy      User                @relation(fields: [createdById], references: [id])
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+  sentAt         DateTime?
+  receivedAt     DateTime?
+  cancelledAt    DateTime?
+  purchaseId     String?             @unique
+  purchase       Purchase?           @relation(fields: [purchaseId], references: [id], onDelete: SetNull)
+  lines          PurchaseOrderLine[]
 
-  @@index([status, createdAt])
+  @@unique([branchId, number])
+  @@index([branchId, status, createdAt])
 }
 
 model PurchaseOrderLine {
   id              String        @id @default(cuid())
+  organizationId  String        @default("")
+  organization    Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   purchaseOrderId String
   purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
   inventoryItemId String
@@ -449,102 +741,131 @@ model PurchaseOrderLine {
 }
 
 model StockMovement {
-  id              String        @id @default(cuid())
+  id              String         @id @default(cuid())
+  organizationId  String         @default("")
+  organization    Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  branchId        String
+  branch          Branch         @relation(fields: [branchId], references: [id], onDelete: Restrict)
   inventoryItemId String
-  inventoryItem   InventoryItem @relation(fields: [inventoryItemId], references: [id], onDelete: Cascade)
+  inventoryItem   InventoryItem  @relation(fields: [inventoryItemId], references: [id], onDelete: Cascade)
   type            MovementType
-  quantity        Decimal       @db.Decimal(12, 4)
-  unitCost        Decimal       @db.Decimal(10, 4)
+  quantity        Decimal        @db.Decimal(12, 4)
+  unitCost        Decimal        @db.Decimal(10, 4)
   note            String?
   orderId         String?
-  order           Order?        @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  order           Order?         @relation(fields: [orderId], references: [id], onDelete: SetNull)
   // The sold line this stock went into, so one line can be cancelled and restocked on its own.
   orderItemId     String?
-  orderItem       OrderItem?    @relation(fields: [orderItemId], references: [id], onDelete: SetNull)
+  orderItem       OrderItem?     @relation(fields: [orderItemId], references: [id], onDelete: SetNull)
   purchaseId      String?
-  purchase        Purchase?     @relation(fields: [purchaseId], references: [id], onDelete: SetNull)
+  purchase        Purchase?      @relation(fields: [purchaseId], references: [id], onDelete: SetNull)
   usageLogId      String?
-  usageLog        UsageLog?     @relation(fields: [usageLogId], references: [id], onDelete: SetNull)
+  usageLog        UsageLog?      @relation(fields: [usageLogId], references: [id], onDelete: SetNull)
   stockCountId    String?
-  stockCount      StockCount?   @relation(fields: [stockCountId], references: [id], onDelete: SetNull)
+  stockCount      StockCount?    @relation(fields: [stockCountId], references: [id], onDelete: SetNull)
+  transferId      String?
+  transfer        StockTransfer? @relation(fields: [transferId], references: [id], onDelete: SetNull)
   userId          String?
-  user            User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
-  createdAt       DateTime      @default(now())
+  user            User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
+  createdAt       DateTime       @default(now())
 
   @@index([inventoryItemId, createdAt])
-  @@index([type, createdAt])
+  @@index([organizationId, type, createdAt])
+  @@index([branchId, inventoryItemId, createdAt])
   @@index([orderItemId])
 }
 
 // Units of a menu item (plates, pieces, glasses) counted by hand; each one deducts its recipe from stock.
 model UsageLog {
-  id          String          @id @default(cuid())
-  menuItemId  String?
-  menuItem    MenuItem?       @relation(fields: [menuItemId], references: [id], onDelete: SetNull)
-  name        String
-  quantity    Int             @map("plates")
-  note        String?
-  createdById String
-  createdBy   User            @relation(fields: [createdById], references: [id])
-  reversedAt  DateTime?
-  createdAt   DateTime        @default(now())
-  movements   StockMovement[]
+  id             String          @id @default(cuid())
+  organizationId String          @default("")
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  branchId       String
+  branch         Branch          @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  menuItemId     String?
+  menuItem       MenuItem?       @relation(fields: [menuItemId], references: [id], onDelete: SetNull)
+  name           String
+  quantity       Int             @map("plates")
+  note           String?
+  createdById    String
+  createdBy      User            @relation(fields: [createdById], references: [id])
+  reversedAt     DateTime?
+  createdAt      DateTime        @default(now())
+  movements      StockMovement[]
 
   @@index([createdAt])
   @@index([menuItemId, createdAt])
 }
 
 model Order {
-  id             String          @id @default(cuid())
-  orderNumber    Int
-  status         OrderStatus     @default(COMPLETED)
-  kitchenStatus  KitchenStatus   @default(NEW)
-  orderType      OrderType       @default(DINE_IN)
+  id              String          @id @default(cuid())
+  organizationId  String          @default("")
+  organization    Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  branchId        String
+  branch          Branch          @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  orderNumber     Int
+  status          OrderStatus     @default(COMPLETED)
+  kitchenStatus   KitchenStatus   @default(NEW)
+  orderType       OrderType       @default(DINE_IN)
   // tableNumber keeps the name shown on tickets; tableId links a tab to the floor plan.
-  tableNumber    String?
-  tableId        String?
-  table          DiningTable?    @relation(fields: [tableId], references: [id], onDelete: SetNull)
-  customerId     String?
-  customer       Customer?       @relation(fields: [customerId], references: [id], onDelete: SetNull)
-  note           String?
-  subtotal       Decimal         @db.Decimal(10, 2)
-  discountType   DiscountType?
-  discountValue  Decimal?        @db.Decimal(10, 2)
-  discount       Decimal         @default(0) @db.Decimal(10, 2)
-  tax            Decimal         @default(0) @db.Decimal(10, 2)
-  tip            Decimal         @default(0) @db.Decimal(10, 2)
-  total          Decimal         @db.Decimal(10, 2)
-  amountTendered Decimal?        @db.Decimal(10, 2)
-  changeDue      Decimal?        @db.Decimal(10, 2)
-  createdById    String
-  createdBy      User            @relation("OrderCreatedBy", fields: [createdById], references: [id])
-  voidedAt       DateTime?
-  voidedById     String?
-  voidedBy       User?           @relation("OrderVoidedBy", fields: [voidedById], references: [id])
-  voidReason     String?
-  restocked      Boolean         @default(false)
+  tableNumber     String?
+  tableId         String?
+  table           DiningTable?    @relation(fields: [tableId], references: [id], onDelete: SetNull)
+  customerId      String?
+  customer        Customer?       @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  note            String?
+  subtotal        Decimal         @db.Decimal(10, 2)
+  discountType    DiscountType?
+  discountValue   Decimal?        @db.Decimal(10, 2)
+  discount        Decimal         @default(0) @db.Decimal(10, 2)
+  tax             Decimal         @default(0) @db.Decimal(10, 2)
+  tip             Decimal         @default(0) @db.Decimal(10, 2)
+  total           Decimal         @db.Decimal(10, 2)
+  amountTendered  Decimal?        @db.Decimal(10, 2)
+  changeDue       Decimal?        @db.Decimal(10, 2)
+  // Null for storefront orders, which no staff member created.
+  createdById     String?
+  createdBy       User?           @relation("OrderCreatedBy", fields: [createdById], references: [id])
+  source          OrderSource     @default(POS)
+  // Storefront: the guest's tracking link /track/<publicToken>.
+  publicToken     String?         @unique
+  contactName     String?
+  contactPhone    String?
+  deliveryAddress String?
+  deliveryFee     Decimal         @default(0) @db.Decimal(10, 2)
+  // Storefront orders wait here until staff accept them; then they reach the kitchen.
+  acceptedAt      DateTime?
+  voidedAt        DateTime?
+  voidedById      String?
+  voidedBy        User?           @relation("OrderVoidedBy", fields: [voidedById], references: [id])
+  voidReason      String?
+  restocked       Boolean         @default(false)
   // Paid back to the guest so far (partial refunds), out of total.
-  refunded       Decimal         @default(0) @db.Decimal(10, 2)
-  createdAt      DateTime        @default(now())
+  refunded        Decimal         @default(0) @db.Decimal(10, 2)
+  createdAt       DateTime        @default(now())
   // When the bill was settled. Sales reports count an order on this date.
-  paidAt         DateTime?
-  items          OrderItem[]
-  payments       Payment[]
-  movements      StockMovement[]
-  loyalty        LoyaltyEntry[]
-  refunds        Refund[]
+  paidAt          DateTime?
+  items           OrderItem[]
+  payments        Payment[]
+  movements       StockMovement[]
+  loyalty         LoyaltyEntry[]
+  refunds         Refund[]
 
-  @@unique([orderNumber])
-  @@index([createdAt])
-  @@index([status, createdAt])
-  @@index([status, paidAt])
-  @@index([kitchenStatus])
+  @@unique([branchId, orderNumber])
+  @@index([organizationId, createdAt])
+  @@index([organizationId, status, paidAt])
+  @@index([branchId, status, paidAt])
+  @@index([branchId, kitchenStatus])
+  @@index([branchId, source, status])
+  @@index([organizationId, source, paidAt])
   @@index([tableId, status])
   @@index([customerId, status])
 }
 
 model OrderItem {
   id               String               @id @default(cuid())
+  organizationId   String               @default("")
+  organization     Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   orderId          String
   menuItemId       String
   name             String
@@ -578,56 +899,68 @@ model OrderItem {
 
 // What went into one sold set meal (per meal), kept even if the menu changes later.
 model OrderItemComponent {
-  id          String    @id @default(cuid())
-  orderItemId String
-  orderItem   OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
-  menuItemId  String?
-  menuItem    MenuItem? @relation(fields: [menuItemId], references: [id], onDelete: SetNull)
-  slotName    String
-  name        String
-  quantity    Int
-  extraPrice  Decimal   @default(0) @db.Decimal(10, 2)
-  sortOrder   Int       @default(0)
+  id             String       @id @default(cuid())
+  organizationId String       @default("")
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  orderItemId    String
+  orderItem      OrderItem    @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  menuItemId     String?
+  menuItem       MenuItem?    @relation(fields: [menuItemId], references: [id], onDelete: SetNull)
+  slotName       String
+  name           String
+  quantity       Int
+  extraPrice     Decimal      @default(0) @db.Decimal(10, 2)
+  sortOrder      Int          @default(0)
 
   @@index([orderItemId])
   @@index([menuItemId])
 }
 
 model DiningTable {
-  id        String   @id @default(cuid())
-  name      String   @unique
-  seats     Int      @default(4)
-  area      String?
-  sortOrder Int      @default(0)
-  active    Boolean  @default(true)
-  createdAt DateTime @default(now())
-  orders    Order[]
+  id             String       @id @default(cuid())
+  organizationId String       @default("")
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  branchId       String
+  branch         Branch       @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  name           String
+  seats          Int          @default(4)
+  area           String?
+  sortOrder      Int          @default(0)
+  active         Boolean      @default(true)
+  createdAt      DateTime     @default(now())
+  orders         Order[]
+
+  @@unique([branchId, name])
 }
 
 // Snapshot of the options chosen on a sold line, kept even if the modifier is later deleted.
 model OrderItemModifier {
-  id          String       @id @default(cuid())
-  orderItemId String
-  orderItem   OrderItem    @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
-  modifierId  String?
-  modifier    Modifier?    @relation(fields: [modifierId], references: [id], onDelete: SetNull)
-  name        String
-  kind        ModifierKind
-  price       Decimal      @db.Decimal(10, 2)
+  id             String       @id @default(cuid())
+  organizationId String       @default("")
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  orderItemId    String
+  orderItem      OrderItem    @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  modifierId     String?
+  modifier       Modifier?    @relation(fields: [modifierId], references: [id], onDelete: SetNull)
+  name           String
+  kind           ModifierKind
+  price          Decimal      @db.Decimal(10, 2)
 
   @@index([orderItemId])
 }
 
 model Payment {
-  id        String        @id @default(cuid())
-  orderId   String
-  order     Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  method    PaymentMethod
-  amount    Decimal       @db.Decimal(10, 2)
-  createdAt DateTime      @default(now())
+  id             String        @id @default(cuid())
+  organizationId String        @default("")
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  orderId        String
+  order          Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  method         PaymentMethod
+  amount         Decimal       @db.Decimal(10, 2)
+  createdAt      DateTime      @default(now())
   // The cash drawer shift the payment was taken on (null when shifts are not used).
-  shiftId   String?
-  shift     Shift?        @relation(fields: [shiftId], references: [id], onDelete: SetNull)
+  shiftId        String?
+  shift          Shift?        @relation(fields: [shiftId], references: [id], onDelete: SetNull)
 
   @@index([orderId])
   @@index([shiftId])
@@ -640,22 +973,26 @@ enum CashMovementType {
 
 // One cashier's session on a cash drawer: opening float, sales, pay ins/outs and the closing count.
 model Shift {
-  id           String         @id @default(cuid())
-  openedById   String
-  openedBy     User           @relation("ShiftOpenedBy", fields: [openedById], references: [id])
-  openedAt     DateTime       @default(now())
-  openingCash  Decimal        @db.Decimal(10, 2)
-  note         String?
-  closedAt     DateTime?
-  closedById   String?
-  closedBy     User?          @relation("ShiftClosedBy", fields: [closedById], references: [id])
+  id             String         @id @default(cuid())
+  organizationId String         @default("")
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  branchId       String
+  branch         Branch         @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  openedById     String
+  openedBy       User           @relation("ShiftOpenedBy", fields: [openedById], references: [id])
+  openedAt       DateTime       @default(now())
+  openingCash    Decimal        @db.Decimal(10, 2)
+  note           String?
+  closedAt       DateTime?
+  closedById     String?
+  closedBy       User?          @relation("ShiftClosedBy", fields: [closedById], references: [id])
   // Cash the drawer should hold at close, and what was actually counted.
-  expectedCash Decimal?       @db.Decimal(10, 2)
-  countedCash  Decimal?       @db.Decimal(10, 2)
-  closeNote    String?
-  payments     Payment[]
-  movements    CashMovement[]
-  refunds      Refund[]
+  expectedCash   Decimal?       @db.Decimal(10, 2)
+  countedCash    Decimal?       @db.Decimal(10, 2)
+  closeNote      String?
+  payments       Payment[]
+  movements      CashMovement[]
+  refunds        Refund[]
 
   @@index([openedById, closedAt])
   @@index([openedAt])
@@ -663,6 +1000,8 @@ model Shift {
 
 model CashMovement {
   id              String           @id @default(cuid())
+  organizationId  String           @default("")
+  organization    Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   shiftId         String
   shift           Shift            @relation(fields: [shiftId], references: [id], onDelete: Cascade)
   type            CashMovementType
@@ -677,36 +1016,46 @@ model CashMovement {
 }
 
 model Expense {
-  id          String          @id @default(cuid())
-  category    ExpenseCategory
-  amount      Decimal         @db.Decimal(10, 2)
-  date        DateTime        @db.Date
-  note        String?
-  createdById String
-  createdBy   User            @relation(fields: [createdById], references: [id])
-  createdAt   DateTime        @default(now())
-  updatedAt   DateTime        @default(now()) @updatedAt
+  id             String          @id @default(cuid())
+  organizationId String          @default("")
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  branchId       String?
+  branch         Branch?         @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  category       ExpenseCategory
+  amount         Decimal         @db.Decimal(10, 2)
+  date           DateTime        @db.Date
+  note           String?
+  createdById    String
+  createdBy      User            @relation(fields: [createdById], references: [id])
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @default(now()) @updatedAt
 
-  @@index([date])
+  @@index([organizationId, date])
 }
 
 model AuditLog {
-  id        String   @id @default(cuid())
-  userId    String?
-  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
-  action    String
-  entity    String
-  entityId  String?
-  summary   String
-  createdAt DateTime @default(now())
+  id             String       @id @default(cuid())
+  organizationId String       @default("")
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  branchId       String?
+  branch         Branch?      @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  userId         String?
+  user           User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action         String
+  entity         String
+  entityId       String?
+  summary        String
+  createdAt      DateTime     @default(now())
 
-  @@index([createdAt])
+  @@index([organizationId, createdAt])
   @@index([entity, entityId])
 }
 
 model Counter {
-  id    String @id
-  value Int    @default(0)
+  id             String       @id
+  organizationId String       @default("")
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  value          Int          @default(0)
 }
 
 enum SupplierPaymentMethod {
@@ -720,6 +1069,10 @@ enum SupplierPaymentMethod {
 // Money paid to a supplier against what we owe them (not counting payment made on delivery).
 model SupplierPayment {
   id             String                @id @default(cuid())
+  organizationId String                @default("")
+  organization   Organization          @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  branchId       String?
+  branch         Branch?               @relation(fields: [branchId], references: [id], onDelete: Restrict)
   supplierId     String
   supplier       Supplier              @relation(fields: [supplierId], references: [id], onDelete: Restrict)
   amount         Decimal               @db.Decimal(12, 2)
@@ -739,22 +1092,25 @@ model SupplierPayment {
 
 // A guest the restaurant knows, found at the till by phone number.
 model Customer {
-  id        String         @id @default(cuid())
-  name      String?
-  phone     String
+  id             String         @id @default(cuid())
+  organizationId String         @default("")
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  name           String?
+  phone          String
   // The last 10 digits of the phone, so 01712… and +8801712… are the same person.
-  phoneKey  String         @unique
-  email     String?
-  address   String?
-  note      String?
+  phoneKey       String
+  email          String?
+  address        String?
+  note           String?
   // Kept in step with the loyalty ledger below.
-  points    Int            @default(0)
-  createdAt DateTime       @default(now())
-  updatedAt DateTime       @updatedAt
-  orders    Order[]
-  loyalty   LoyaltyEntry[]
+  points         Int            @default(0)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  orders         Order[]
+  loyalty        LoyaltyEntry[]
 
-  @@index([name])
+  @@unique([organizationId, phoneKey])
+  @@index([organizationId, name])
 }
 
 enum LoyaltyEntryType {
@@ -766,18 +1122,22 @@ enum LoyaltyEntryType {
 }
 
 model LoyaltyEntry {
-  id         String           @id @default(cuid())
-  customerId String
-  customer   Customer         @relation(fields: [customerId], references: [id], onDelete: Cascade)
-  type       LoyaltyEntryType
+  id             String           @id @default(cuid())
+  organizationId String           @default("")
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  branchId       String?
+  branch         Branch?          @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  customerId     String
+  customer       Customer         @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  type           LoyaltyEntryType
   // Positive adds to the balance, negative takes away.
-  points     Int
-  orderId    String?
-  order      Order?           @relation(fields: [orderId], references: [id], onDelete: SetNull)
-  note       String?
-  userId     String?
-  user       User?            @relation(fields: [userId], references: [id], onDelete: SetNull)
-  createdAt  DateTime         @default(now())
+  points         Int
+  orderId        String?
+  order          Order?           @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  note           String?
+  userId         String?
+  user           User?            @relation(fields: [userId], references: [id], onDelete: SetNull)
+  createdAt      DateTime         @default(now())
 
   @@index([customerId, createdAt])
   @@index([orderId])
@@ -785,23 +1145,27 @@ model LoyaltyEntry {
 
 // Money paid back on a paid order: some items, or an amount (goodwill, overcharge).
 model Refund {
-  id          String        @id @default(cuid())
-  orderId     String
-  order       Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  id             String        @id @default(cuid())
+  organizationId String        @default("")
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  branchId       String
+  branch         Branch        @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  orderId        String
+  order          Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
   // Paid back to the guest; netAmount is the sales part (after discount, before tax), taxAmount the tax part.
-  amount      Decimal       @db.Decimal(10, 2)
-  netAmount   Decimal       @db.Decimal(10, 2)
-  taxAmount   Decimal       @db.Decimal(10, 2)
-  method      PaymentMethod
-  reason      String
-  restocked   Boolean       @default(false)
+  amount         Decimal       @db.Decimal(10, 2)
+  netAmount      Decimal       @db.Decimal(10, 2)
+  taxAmount      Decimal       @db.Decimal(10, 2)
+  method         PaymentMethod
+  reason         String
+  restocked      Boolean       @default(false)
   // Cash refunds come out of the refunding cashier's open drawer.
-  shiftId     String?
-  shift       Shift?        @relation(fields: [shiftId], references: [id], onDelete: SetNull)
-  createdById String
-  createdBy   User          @relation(fields: [createdById], references: [id])
-  createdAt   DateTime      @default(now())
-  lines       RefundLine[]
+  shiftId        String?
+  shift          Shift?        @relation(fields: [shiftId], references: [id], onDelete: SetNull)
+  createdById    String
+  createdBy      User          @relation(fields: [createdById], references: [id])
+  createdAt      DateTime      @default(now())
+  lines          RefundLine[]
 
   @@index([orderId])
   @@index([createdAt])
@@ -809,16 +1173,130 @@ model Refund {
 }
 
 model RefundLine {
-  id          String    @id @default(cuid())
-  refundId    String
-  refund      Refund    @relation(fields: [refundId], references: [id], onDelete: Cascade)
-  orderItemId String
-  orderItem   OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
-  quantity    Int
+  id             String       @id @default(cuid())
+  organizationId String       @default("")
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  refundId       String
+  refund         Refund       @relation(fields: [refundId], references: [id], onDelete: Cascade)
+  orderItemId    String
+  orderItem      OrderItem    @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  quantity       Int
   // Sales value refunded for these items (before tax), and the food cost given back if restocked.
-  amount      Decimal   @db.Decimal(10, 2)
-  cogs        Decimal   @default(0) @db.Decimal(10, 2)
+  amount         Decimal      @db.Decimal(10, 2)
+  cogs           Decimal      @default(0) @db.Decimal(10, 2)
 
   @@index([refundId])
   @@index([orderItemId])
+}
+
+// Stock sent from one branch to another. Sending takes it out of the source branch (TRANSFER_OUT);
+// receiving puts it into the destination (TRANSFER_IN). Cancelling an unreceived transfer returns it.
+model StockTransfer {
+  id             String              @id @default(cuid())
+  organizationId String              @default("")
+  organization   Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  number         Int
+  fromBranchId   String
+  fromBranch     Branch              @relation("TransferFrom", fields: [fromBranchId], references: [id], onDelete: Restrict)
+  toBranchId     String
+  toBranch       Branch              @relation("TransferTo", fields: [toBranchId], references: [id], onDelete: Restrict)
+  status         TransferStatus      @default(SENT)
+  note           String?
+  sentById       String
+  sentBy         User                @relation("TransferSentBy", fields: [sentById], references: [id])
+  receivedById   String?
+  receivedBy     User?               @relation("TransferReceivedBy", fields: [receivedById], references: [id])
+  sentAt         DateTime            @default(now())
+  receivedAt     DateTime?
+  cancelledAt    DateTime?
+  lines          StockTransferLine[]
+  movements      StockMovement[]
+
+  @@unique([organizationId, number])
+  @@index([fromBranchId, status])
+  @@index([toBranchId, status])
+}
+
+model StockTransferLine {
+  id               String        @id @default(cuid())
+  organizationId   String        @default("")
+  organization     Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  transferId       String
+  transfer         StockTransfer @relation(fields: [transferId], references: [id], onDelete: Cascade)
+  inventoryItemId  String
+  inventoryItem    InventoryItem @relation(fields: [inventoryItemId], references: [id], onDelete: Restrict)
+  quantity         Decimal       @db.Decimal(12, 4)
+  // The sending branch's cost when it left; the receiving branch averages it in.
+  unitCost         Decimal       @db.Decimal(10, 4)
+  // What arrived; can be less than quantity (spillage). The shortfall is recorded as waste.
+  receivedQuantity Decimal?      @db.Decimal(12, 4)
+
+  @@index([transferId])
+  @@index([organizationId])
+}
+
+// ---------- Platform (not tenant data: no organizationId scoping except Invoice) ----------
+
+// Our own staff on admin.clutchkitchenbd.com.
+model PlatformUser {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  name         String
+  passwordHash String
+  active       Boolean   @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+}
+
+// One row, id "default".
+model PlatformSetting {
+  id                    String   @id @default("default")
+  basicPrice            Decimal  @default(1500) @db.Decimal(10, 2)
+  standardPrice         Decimal  @default(3000) @db.Decimal(10, 2)
+  premiumPrice          Decimal  @default(6000) @db.Decimal(10, 2)
+  // Monthly fee for each active branch after the first. Still to be agreed (saas-plan §10).
+  extraBranchFee        Decimal  @default(0) @db.Decimal(10, 2)
+  installFee            Decimal  @default(10000) @db.Decimal(10, 2)
+  extraBranchInstallFee Decimal  @default(0) @db.Decimal(10, 2)
+  // Storefront order fee tiers: ≤ tier1Limit orders at tier1Fee, ≤ tier2Limit at tier2Fee, then tier3Fee.
+  tier1Limit            Int      @default(500)
+  tier1Fee              Decimal  @default(10) @db.Decimal(10, 2)
+  tier2Limit            Int      @default(1500)
+  tier2Fee              Decimal  @default(8) @db.Decimal(10, 2)
+  tier3Fee              Decimal  @default(7) @db.Decimal(10, 2)
+  // Days after issue an invoice is due; overdue organizations become PAST_DUE.
+  dueDays               Int      @default(7)
+  // Days PAST_DUE before suspension.
+  graceDays             Int      @default(14)
+  updatedAt             DateTime @updatedAt
+}
+
+model Invoice {
+  id             String        @id @default(cuid())
+  // INV-2026-0001, unique across the platform.
+  number         String        @unique
+  organizationId String
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  // The month billed, first day to last day.
+  periodStart    DateTime      @db.Date
+  periodEnd      DateTime      @db.Date
+  plan           Plan
+  branchCount    Int
+  planFee        Decimal       @db.Decimal(10, 2)
+  extraBranchFee Decimal       @default(0) @db.Decimal(10, 2)
+  installFee     Decimal       @default(0) @db.Decimal(10, 2)
+  onlineOrders   Int           @default(0)
+  onlineOrderFee Decimal       @default(0) @db.Decimal(10, 2)
+  adjustment     Decimal       @default(0) @db.Decimal(10, 2)
+  total          Decimal       @db.Decimal(10, 2)
+  status         InvoiceStatus @default(ISSUED)
+  dueDate        DateTime      @db.Date
+  paidAt         DateTime?
+  paidMethod     String?
+  paidRef        String?
+  note           String?
+  createdAt      DateTime      @default(now())
+
+  @@unique([organizationId, periodStart])
+  @@index([status, dueDate])
 }
